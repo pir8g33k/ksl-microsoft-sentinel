@@ -1,0 +1,35 @@
+id: 88c66686-b78d-5d6c-b5f7-3c6516b9a6da
+name: FortiGate - Configuration change timeline
+description: |
+  Timeline of every configuration change (FortiOS logs 44546 and 44547) over 7 days: who changed what, from where, through which interface. Compare against change tickets.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1562
+- T1098
+query: |
+  FortiGateEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("ConfigChange", "FirmwareChange")
+  | project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,
+      DvcAction, CfgPath, CfgObject, CfgAttribute
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
