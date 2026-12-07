@@ -1,0 +1,136 @@
+{
+  "id": "KslVMwareESXiSyslogAma",
+  "title": "VMware ESXi via Syslog (AMA)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects VMware ESXi host logs through a Linux syslog forwarder running the Azure Monitor Agent (Syslog via AMA). Replaces the deprecated MMA-based VMware ESXi connector. Events land in the **Syslog** table and are normalized by the **ESXiEvents** parser that the analytic rules and hunting queries in this solution use.",
+  "additionalRequirementBanner": "This connector depends on the **ESXiEvents** parser (Parsers/ESXiEvents.yaml). Deploy it before the analytic rules. The parser can take 10 to 15 minutes to become available after deployment.",
+  "graphQueries": [
+    {
+      "metricName": "Total ESXi events received",
+      "legend": "VMware ESXi",
+      "baseQuery": "ESXiEvents()"
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Events by host and process (last 24 hours)",
+      "query": "ESXiEvents()\n| where TimeGenerated > ago(24h)\n| summarize count() by DvcHostname, Process"
+    },
+    {
+      "description": "Successful and failed logins",
+      "query": "ESXiEvents()\n| where EventType in (\"LogonSuccess\", \"LogonFailure\")\n| summarize count() by DvcHostname, EventType, ActorUsername, SrcIpAddr"
+    },
+    {
+      "description": "ESXi Shell and SSH command history",
+      "query": "ESXiEvents()\n| where EventType == \"ShellCommand\"\n| project TimeGenerated, DvcHostname, ActorUsername, CommandLine"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "Syslog (ESXi)",
+      "lastDataReceivedQuery": "ESXiEvents()\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "ESXiEvents()\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(1d)"
+      ]
+    }
+  ],
+  "availability": {
+    "status": 1,
+    "isPreview": false
+  },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "Read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": {
+          "read": true,
+          "write": true,
+          "delete": true
+        }
+      },
+      {
+        "provider": "Microsoft.Insights/dataCollectionRules",
+        "permissionsDisplayText": "Monitoring Contributor (create and associate data collection rules).",
+        "providerDisplayName": "Data collection rules",
+        "scope": "ResourceGroup",
+        "requiredPermissions": {
+          "read": true,
+          "write": true
+        }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Linux syslog forwarder",
+        "description": "A Linux machine supported by the Azure Monitor Agent. On-premises machines must be onboarded to Azure Arc first."
+      },
+      {
+        "name": "VMware ESXi",
+        "description": "Root or administrator access to the ESXi Host Client, vCenter, SSH or PowerCLI to set Syslog.global.logHost."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Deploy the ESXiEvents parser",
+      "description": "Deploy **Package/parser.json** (or **Package/mainTemplate.json** for parser, rules and hunting queries together). Optionally create a watchlist with alias **ESXiHosts** from **Watchlists/ESXiHosts.csv** to list hosts explicitly; hosts that send hostd, vpxa or vmkernel events are detected automatically. For Microsoft's VMware ESXi solution content, also deploy **Package/parser-VMwareESXi.json**, a VMwareESXi function that works with Syslog via AMA."
+    },
+    {
+      "title": "2. Build the Linux syslog forwarder",
+      "description": "On the forwarder (with the log partition mounted on **/data**) run **Forwarder/install-forwarder.sh**. It sets up the 514 listeners, keeps ESXi logs on **/data/syslog/exsivmware/<host>/<date>.log** instead of /var/log/syslog, and installs the housekeeping job. Alternatively run Microsoft's installer for the listeners only:",
+      "instructions": [
+        {
+          "parameters": {
+            "label": "Run on the forwarder",
+            "value": "sudo wget -O Forwarder_AMA_installer.py https://raw.githubusercontent.com/Azure/Azure-Sentinel/master/DataConnectors/Syslog/Forwarder_AMA_installer.py && sudo python3 Forwarder_AMA_installer.py"
+          },
+          "type": "CopyableLabel"
+        }
+      ]
+    },
+    {
+      "title": "3. Create the data collection rule",
+      "description": "Deploy **DCR/dcr-syslog-esxi.json** and **DCR/dcr-association.json** (or run **DCR/deploy-dcr.sh**). In the portal you can instead open **Syslog via AMA**, select **Create data collection rule**, pick the forwarder and collect facilities **auth, authpriv, daemon, local4, user** at **LOG_INFO**."
+    },
+    {
+      "title": "4. Point the ESXi hosts at the forwarder",
+      "description": "Set **Syslog.global.logHost** to `tcp://<forwarder-ip>:514` and enable the outbound **syslog** firewall ruleset on every host. Use **ESXi/Set-EsxiSyslog.ps1** (PowerCLI, all hosts) or **ESXi/configure-esxi-syslog.sh** (one host over SSH).",
+      "instructions": [
+        {
+          "parameters": {
+            "label": "esxcli (on the host)",
+            "value": "esxcli system syslog config set --loghost='tcp://<forwarder-ip>:514' && esxcli system syslog reload && esxcli network firewall ruleset set --ruleset-id=syslog --enabled=true && esxcli network firewall refresh"
+          },
+          "type": "CopyableLabel"
+        }
+      ]
+    },
+    {
+      "title": "5. Verify",
+      "description": "Run the sample queries on this page. If **Syslog** has the hosts but **ESXiEvents()** returns nothing, add the host names to the **ESXiHosts** watchlist. See docs/DEPLOYMENT.md and docs/TROUBLESHOOTING.md."
+    }
+  ],
+  "metadata": {
+    "id": "c4b9a2a3-0f6e-4f2b-9a7d-3e2c5b8d1f40",
+    "version": "1.0.0",
+    "kind": "dataConnector",
+    "source": {
+      "kind": "community"
+    },
+    "author": {
+      "name": "James Eduard"
+    },
+    "support": {
+      "tier": "community",
+      "link": "https://github.com/pir8g33k/ksl-microsoft-sentinel/issues"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+id: 2ff4b524-3576-5f71-83ea-ea94d09645d0
+name: ESXi - SSH, shell and lockdown changes timeline
+description: |
+  Timeline of SSH, ESXi Shell and lockdown mode being turned on and off over 30 days. Shows how long remote access stayed open after maintenance.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1021.004
+- T1562.001
+query: |
+  ESXiEvents(30d)
+  | where TimeGenerated > ago(30d)
+  | where EventType in ("SshEnabled", "SshDisabled", "ShellEnabled", "ShellDisabled", "LockdownEnabled", "LockdownDisabled")
+  | project TimeGenerated, DvcHostname, EventType, ActorUsername, SrcIpAddr, Message
+  | order by DvcHostname asc, TimeGenerated asc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0

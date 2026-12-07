@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "VMwareESXi parser (KQL function). Optional."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/VMwareESXi')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "VMwareESXi - VMware ESXi syslog function (Syslog via AMA)",
+        "query": "let ManualHosts = dynamic([]); // optional: dynamic([\"esx01.contoso.local\", \"esx02.contoso.local\"])\nlet ESXiProcesses = dynamic([\"hostd\", \"vpxa\", \"vmkernel\", \"vobd\", \"vmkwarning\", \"hostd-probe\", \"vpxd-main\", \"fdm\"]);\nlet WatchlistHosts = union isfuzzy=true\n    (datatable(Host: string)[]),\n    (_GetWatchlist('ESXiHosts') | project Host = tolower(tostring(SearchKey))),\n    (_GetWatchlist('ASimSourceType') | where tostring(SearchKey) =~ \"VMwareESXi\"\n        | project Host = tolower(tostring(column_ifexists(\"Source\", \"\"))));\nlet DetectedHosts = Syslog\n    | where TimeGenerated > ago(1d)\n    | where tolower(ProcessName) in (ESXiProcesses)\n    | distinct Host = tolower(Computer);\nlet HostList = union WatchlistHosts, DetectedHosts, (print Host = ManualHosts | mv-expand Host to typeof(string))\n    | where isnotempty(Host)\n    | distinct Host;\nSyslog\n| where tolower(Computer) in (HostList) or tolower(CollectorHostName) in (HostList)\n| extend _body = trim_start(@\"-+\\s*\", SyslogMessage)\n| extend _body = replace_regex(_body, @\"^(?:[A-Za-z]+(?:\\(\\d+\\))?\\s+)?[A-Za-z][\\w\\-\\.]*\\[\\d+\\]:?\\s*\", \"\")\n| extend _meta = extract(@\"^\\[(Originator@[^\\]]*)\\]\\s*\", 1, _body)\n| extend Message = trim_start(@\"-+\\s*\", replace_regex(_body, @\"^\\[Originator@[^\\]]*\\]\\s*\", \"\"))\n| extend Message = iff(isempty(Message), SyslogMessage, Message)\n| extend SubComponent = extract(@\"\\bsub=([^\\s\\]]+)\", 1, _meta),\n         OperationId  = extract(@\"\\bopID=([^\\s\\]]+)\", 1, _meta),\n         SrcUserName  = extract(@\"\\buser=([^\\s\\]]+)\", 1, _meta)\n| project-away _body, _meta\n",
+        "functionAlias": "VMwareESXi",
+        "version": 2
+      }
+    }
+  ]
+}

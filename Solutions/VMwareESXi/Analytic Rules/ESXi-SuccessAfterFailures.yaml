@@ -1,0 +1,48 @@
+id: cd24fcca-bfdc-51a6-a67b-f5ac61b4e4b3
+name: ESXi - Successful login after repeated failures
+description: |
+  Detects a successful login to an ESXi host from a source that produced 5 or more failed logins in the previous hour. Indicates a brute force or password guessing attempt that may have succeeded.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1078
+query: |
+  let FailureThreshold = 5;
+  let Failures = ESXiEvents()
+      | where EventType == "LogonFailure" and isnotempty(SrcIpAddr)
+      | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)
+          by DvcHostname, SrcIpAddr
+      | where Failures >= FailureThreshold;
+  ESXiEvents()
+  | where EventType == "LogonSuccess" and isnotempty(SrcIpAddr)
+  | summarize SuccessTime = min(TimeGenerated) by DvcHostname, SrcIpAddr, ActorUsername
+  | join kind=inner Failures on DvcHostname, SrcIpAddr
+  | where SuccessTime > FirstFailure
+  | project SuccessTime, DvcHostname, SrcIpAddr, ActorUsername, Failures, FirstFailure, LastFailure
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

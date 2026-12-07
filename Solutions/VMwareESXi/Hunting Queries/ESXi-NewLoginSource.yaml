@@ -1,0 +1,32 @@
+id: 0ea63607-9825-5ab2-b54f-fa62f391a35f
+name: ESXi - Login from a source not seen in the previous 14 days
+description: |
+  Finds successful logins in the last day from source IPs that never logged in to that host in the 14 days before.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+query: |
+  let Baseline = ESXiEvents(15d)
+      | where TimeGenerated between (ago(15d) .. ago(1d))
+      | where EventType == "LogonSuccess" and isnotempty(SrcIpAddr)
+      | distinct DvcHostname, SrcIpAddr;
+  ESXiEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventType == "LogonSuccess" and isnotempty(SrcIpAddr)
+  | join kind=leftanti Baseline on DvcHostname, SrcIpAddr
+  | summarize Logins = count(), Accounts = make_set(ActorUsername), FirstSeen = min(TimeGenerated) by DvcHostname, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

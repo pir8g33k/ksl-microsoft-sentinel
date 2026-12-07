@@ -1,0 +1,57 @@
+id: 3a7d5e21-9c4b-4f6e-8d2a-5b1c7e9f0a62
+Function:
+  Title: VMwareESXi - VMware ESXi syslog function (Syslog via AMA)
+  Version: '1.0.0'
+  LastUpdated: '2026-12-07'
+Category: Microsoft Sentinel Parser
+FunctionName: VMwareESXi
+FunctionAlias: VMwareESXi
+Description: |
+  Returns the Syslog rows that come from VMware ESXi hosts, with a cleaned Message
+  column and the ESXi metadata fields split out. Uses the same function name as the
+  Microsoft Sentinel "VMware ESXi" Content hub solution, so that solution's analytic
+  rules, hunting queries and workbook keep working on data collected with Syslog via AMA.
+
+  This is an independent implementation, not a copy of Microsoft's parser. It keeps
+  every Syslog column and adds:
+    Message       ESXi message text without the level, process[pid] and [Originator...] prefixes
+    SubComponent  value of sub=   in the [Originator@6876 ...] block
+    OperationId   value of opID=  in the [Originator@6876 ...] block
+    SrcUserName   value of user=  in the [Originator@6876 ...] block
+
+  Which hosts count as ESXi (any of):
+    1. Listed in the ESXiHosts watchlist (SearchKey = host name)
+    2. Listed in the ASimSourceType watchlist with SearchKey "VMwareESXi"
+       (host in the Source column), the convention the Microsoft parser uses
+    3. Listed in ManualHosts below
+    4. Sent an ESXi-only process (hostd, vpxa, vmkernel, vobd, vmkwarning, hostd-probe,
+       vpxd-main, fdm) in the last day
+
+  Installing the Microsoft Content hub solution after this function overwrites it with
+  Microsoft's version (and the other way round). Both read the Syslog table.
+FunctionQuery: |
+  let ManualHosts = dynamic([]); // optional: dynamic(["esx01.contoso.local", "esx02.contoso.local"])
+  let ESXiProcesses = dynamic(["hostd", "vpxa", "vmkernel", "vobd", "vmkwarning", "hostd-probe", "vpxd-main", "fdm"]);
+  let WatchlistHosts = union isfuzzy=true
+      (datatable(Host: string)[]),
+      (_GetWatchlist('ESXiHosts') | project Host = tolower(tostring(SearchKey))),
+      (_GetWatchlist('ASimSourceType') | where tostring(SearchKey) =~ "VMwareESXi"
+          | project Host = tolower(tostring(column_ifexists("Source", ""))));
+  let DetectedHosts = Syslog
+      | where TimeGenerated > ago(1d)
+      | where tolower(ProcessName) in (ESXiProcesses)
+      | distinct Host = tolower(Computer);
+  let HostList = union WatchlistHosts, DetectedHosts, (print Host = ManualHosts | mv-expand Host to typeof(string))
+      | where isnotempty(Host)
+      | distinct Host;
+  Syslog
+  | where tolower(Computer) in (HostList) or tolower(CollectorHostName) in (HostList)
+  | extend _body = trim_start(@"-+\s*", SyslogMessage)
+  | extend _body = replace_regex(_body, @"^(?:[A-Za-z]+(?:\(\d+\))?\s+)?[A-Za-z][\w\-\.]*\[\d+\]:?\s*", "")
+  | extend _meta = extract(@"^\[(Originator@[^\]]*)\]\s*", 1, _body)
+  | extend Message = trim_start(@"-+\s*", replace_regex(_body, @"^\[Originator@[^\]]*\]\s*", ""))
+  | extend Message = iff(isempty(Message), SyslogMessage, Message)
+  | extend SubComponent = extract(@"\bsub=([^\s\]]+)", 1, _meta),
+           OperationId  = extract(@"\bopID=([^\s\]]+)", 1, _meta),
+           SrcUserName  = extract(@"\buser=([^\s\]]+)", 1, _meta)
+  | project-away _body, _meta

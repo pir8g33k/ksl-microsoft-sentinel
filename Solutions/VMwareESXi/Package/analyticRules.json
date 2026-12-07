@@ -1,0 +1,1067 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "ESXi analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '4d9aa731-5527-5eca-95fb-c910724829d8')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Multiple failed logins (brute force)",
+        "description": "Detects 10 or more failed logins against an ESXi host from one source within 10 minutes, across SSH, the Host Client and the API.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 10;\nESXiEvents()\n| where EventType == \"LogonFailure\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),\n            TargetAccounts = make_set(ActorUsername, 10), Processes = make_set(Process, 5)\n    by DvcHostname, SrcIpAddr\n| where Failures >= Threshold\n| extend ActorUsername = tostring(TargetAccounts[0])",
+        "queryFrequency": "PT10M",
+        "queryPeriod": "PT10M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '2f2880bb-72db-5fbe-bdf2-4fabbc721fad')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - execInstalledOnly protection disabled",
+        "description": "Detects the execInstalledOnly kernel setting being set to FALSE. It blocks binaries that were not installed through a signed VIB. Ransomware operators turn it off so they can run their encryptor on the host.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where Message contains \"execInstalledOnly\"\n| where Message matches regex @\"(?i)(-v|--value)[\\s=]+(false|0)\\b\" or Message matches regex @\"(?i)execInstalledOnly.{0,40}\\b(false|disabled)\\b\"\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 5), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'd5e9b059-42a9-5a02-bc37-0a0747c82321')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Host stopped sending logs",
+        "description": "Detects an ESXi host that sent logs in the last 7 days but nothing in the last hour. Causes include a host outage, a reset syslog configuration after an upgrade, a broken forwarder, or deliberate log tampering.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 1h;\nESXiEvents(7d)\n| summarize LastSeen = max(TimeGenerated), Events7d = count() by DvcHostname, DvcIpAddr\n| where LastSeen < ago(Silence)\n| extend MinutesSilent = datetime_diff(\"minute\", now(), LastSeen)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P7D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '94b93c3b-91ee-5f19-aa8c-fdb48e829ca0')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Local account created",
+        "description": "Detects a new local account on an ESXi host, created with esxcli or through the host services. Local accounts are rarely needed when hosts are managed through vCenter.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where (EventType == \"ShellCommand\" and CommandLine has \"esxcli\" and CommandLine has \"account\" and CommandLine has \"add\")\n    or Message contains \"Created user\"\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 5), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1136"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '5e93d4de-923d-52f8-a39b-2de44c655d4c')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Lockdown mode disabled",
+        "description": "Detects lockdown mode being turned off on an ESXi host, which re-opens direct access to the host outside vCenter.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"LockdownDisabled\"\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '04513da9-a7fc-53f6-92d5-465b282085fd')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Mass VM power-off on one host",
+        "description": "Detects 5 or more VMs powering off on one ESXi host within 15 minutes. Can be legitimate (maintenance, host evacuation); outside a change window it matches ransomware behaviour.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 5;\nESXiEvents()\n| where EventType == \"VmPoweredOff\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), VmCount = dcount(VmPath), Vms = make_set(VmName, 50)\n    by DvcHostname\n| where VmCount >= Threshold",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1489",
+          "T1529"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '8d8a4c68-f2e3-5d65-b60f-1a0216d58ac4')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Direct root login to host",
+        "description": "Detects a successful root login directly on an ESXi host (Host Client, SSH or API) rather than through vCenter. Day-to-day administration should go through vCenter with named accounts; a direct root login is a common first step in hypervisor ransomware attacks. Add known jump hosts or backup servers to AllowedSources.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let AllowedSources = dynamic([]); // e.g. dynamic([\"10.10.20.15\"]) for a jump host\nESXiEvents()\n| where EventType == \"LogonSuccess\"\n| where ActorUsername =~ \"root\"\n| where isempty(SrcIpAddr) or SrcIpAddr !in (AllowedSources)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Logins = count(),\n            Processes = make_set(Process, 5), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'eef334cb-a4e9-51a9-bdb6-c8e9ec6bf1e2')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Local account password changed",
+        "description": "Detects a password change for a local ESXi account (root or another local user), through the host services or from the ESXi Shell. Attackers change the root password to lock administrators out before encrypting datastores.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"PasswordChanged\"\n    or (EventType == \"ShellCommand\" and (CommandLine matches regex @\"(^|[\\s/;|&])passwd(\\s|$)\"\n        or (CommandLine has \"esxcli\" and CommandLine has \"account\" and CommandLine has \"set\" and CommandLine has \"password\")))\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "Impact"
+        ],
+        "techniques": [
+          "T1098",
+          "T1531"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e80c0d56-77dd-5880-abb3-9f9a0a5e1393')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Firewall or logging configuration changed from the shell",
+        "description": "Detects commands that disable the ESXi firewall or change the syslog configuration, run from the ESXi Shell or SSH. Attackers change logging to blind the SOC before acting.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"ShellCommand\"\n| where (CommandLine has \"esxcli\" and CommandLine has \"firewall\" and CommandLine has \"set\" and CommandLine matches regex @\"(?i)(-e|--enabled)[\\s=]+(false|0)\")\n    or (CommandLine has \"esxcli\" and CommandLine has \"syslog\" and CommandLine has_any (\"set\", \"reset\"))\n    or (CommandLine has \"esxcli\" and CommandLine has \"auditrecords\" and CommandLine has \"disable\")\n    or (CommandLine has \"vmsyslogd\" and CommandLine has_any (\"kill\", \"stop\"))\n| summarize TimeGenerated = min(TimeGenerated), Commands = make_set(CommandLine, 10) by DvcHostname, ActorUsername\n| extend CommandLine = tostring(Commands[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '0bc4c012-cf93-55f3-94d3-fcc27bfd6d13')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - ESXi Shell enabled on host",
+        "description": "Detects the local ESXi Shell being enabled. Like SSH, it should stay off outside approved maintenance.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"ShellEnabled\"\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1059"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '7e1c499a-80d8-5214-aeaa-0ab3f949e294')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - SSH enabled on host",
+        "description": "Detects SSH being enabled on an ESXi host. SSH should stay off outside approved maintenance; attackers enable it to run ransomware and tooling directly on the hypervisor.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"SshEnabled\" or (EventType == \"ShellCommand\" and ((CommandLine has \"TSM-SSH\" and CommandLine has_any (\"start\", \"policy\")) or CommandLine has_any (\"hostsvc/enable_ssh\", \"hostsvc/start_ssh\")))\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername, SrcIpAddr",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1021"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'cd24fcca-bfdc-51a6-a67b-f5ac61b4e4b3')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Successful login after repeated failures",
+        "description": "Detects a successful login to an ESXi host from a source that produced 5 or more failed logins in the previous hour. Indicates a brute force or password guessing attempt that may have succeeded.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let FailureThreshold = 5;\nlet Failures = ESXiEvents()\n    | where EventType == \"LogonFailure\" and isnotempty(SrcIpAddr)\n    | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)\n        by DvcHostname, SrcIpAddr\n    | where Failures >= FailureThreshold;\nESXiEvents()\n| where EventType == \"LogonSuccess\" and isnotempty(SrcIpAddr)\n| summarize SuccessTime = min(TimeGenerated) by DvcHostname, SrcIpAddr, ActorUsername\n| join kind=inner Failures on DvcHostname, SrcIpAddr\n| where SuccessTime > FirstFailure\n| project SuccessTime, DvcHostname, SrcIpAddr, ActorUsername, Failures, FirstFailure, LastFailure",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '92c4fc0a-e860-59cc-b503-d56e351ebe2e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Suspicious file download or execution from the shell",
+        "description": "Detects shell commands that download files, make them executable or run binaries from temporary or datastore paths on an ESXi host. ESXi hosts should run no third-party binaries outside signed VIBs.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"ShellCommand\"\n| where CommandLine has_any (\"wget \", \"curl \", \"nohup \", \"chmod +x\", \"chmod 777\", \"base64 -d\", \"/dev/tcp/\")\n    or CommandLine matches regex @\"(^|[\\s;|&])(\\./|/tmp/|/vmfs/volumes/)[^\\s]+(\\s|$)\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Commands = make_set(CommandLine, 10)\n    by DvcHostname, ActorUsername\n| extend CommandLine = tostring(Commands[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1059",
+          "T1105"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'f8e789ed-0745-53c3-a95b-f40544f8b803')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - Unsigned software or lowered acceptance level",
+        "description": "Detects the host acceptance level being lowered to CommunitySupported, or a VIB installed with signature checks skipped or forced. Used to plant persistent backdoors on ESXi hosts.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where (EventType == \"ShellCommand\" and CommandLine has \"esxcli\" and CommandLine has \"software\"\n        and (CommandLine has \"CommunitySupported\" or CommandLine has \"--no-sig-check\" or CommandLine matches regex @\"\\s(-f|--force)(\\s|$)\"))\n    or (Message contains \"acceptance level\" and Message contains \"CommunitySupported\")\n| summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 10), SampleMessage = any(Message)\n    by DvcHostname, ActorUsername\n| extend CommandLine = tostring(Commands[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1505",
+          "T1553"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '41fe18e2-56d0-5ee7-bfff-861e739f8c17')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "ESXi - VMs enumerated or stopped from the shell",
+        "description": "Detects VM discovery and forced power-off commands run in the ESXi Shell or over SSH (vim-cmd vmsvc, esxcli vm process). Ransomware scripts list every VM and kill it so the virtual disks can be encrypted.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ESXiEvents()\n| where EventType == \"ShellCommand\"\n| where CommandLine has_any (\"vim-cmd\", \"esxcli\")\n| where CommandLine has_any (\"vmsvc/getallvms\", \"vmsvc/power.off\", \"vmsvc/power.shutdown\", \"vmsvc/destroy\", \"vmsvc/snapshot.removeall\")\n    or (CommandLine has \"vm\" and CommandLine has \"process\" and CommandLine has_any (\"list\", \"kill\"))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Commands = count(), CommandSamples = make_set(CommandLine, 10)\n    by DvcHostname, ActorUsername\n| extend CommandLine = tostring(CommandSamples[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "Impact"
+        ],
+        "techniques": [
+          "T1082",
+          "T1489"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

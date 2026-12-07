@@ -1,0 +1,32 @@
+id: c5903077-5541-5674-9add-b9a5e5de738b
+name: ESXi - Datastore file transfer activity (NFC)
+description: |
+  Finds NFC (network file copy) activity in hostd and vpxa logs, which is how virtual disks are copied off a host. Large or unusual transfers can mean VM disk theft before encryption. Message formats vary by build; check sample rows first.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- Collection
+- Exfiltration
+relevantTechniques:
+- T1005
+- T1048
+query: |
+  ESXiEvents(7d)
+  | where TimeGenerated > ago(7d)
+  | where Process in ("hostd", "vpxa")
+  | where Message contains "nfc" or SubComponent contains "nfc"
+  | summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Samples = make_set(Message, 5)
+      by DvcHostname, ActorUsername, SrcIpAddr
+  | order by Events desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

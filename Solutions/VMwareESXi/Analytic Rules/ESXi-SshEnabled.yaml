@@ -1,0 +1,39 @@
+id: 7e1c499a-80d8-5214-aeaa-0ab3f949e294
+name: ESXi - SSH enabled on host
+description: |
+  Detects SSH being enabled on an ESXi host. SSH should stay off outside approved maintenance; attackers enable it to run ransomware and tooling directly on the hypervisor.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- LateralMovement
+relevantTechniques:
+- T1021.004
+query: |
+  ESXiEvents()
+  | where EventType == "SshEnabled" or (EventType == "ShellCommand" and ((CommandLine has "TSM-SSH" and CommandLine has_any ("start", "policy")) or CommandLine has_any ("hostsvc/enable_ssh", "hostsvc/start_ssh")))
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,29 @@
+id: 9797fb29-f8d0-5a29-97c3-4da5327945b4
+name: ESXi - Failed login summary
+description: |
+  Summarises failed logins per host, source and account over 7 days, to tune the brute force threshold and spot slow password spraying.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  ESXiEvents(7d)
+  | where TimeGenerated > ago(7d)
+  | where EventType == "LogonFailure"
+  | summarize Failures = count(), Accounts = make_set(ActorUsername, 20), Days = dcount(bin(TimeGenerated, 1d))
+      by DvcHostname, SrcIpAddr
+  | order by Failures desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

@@ -1,0 +1,24 @@
+id: 1fb9460e-b4ce-5387-a94a-44e51ff4f51d
+name: ESXi - Shell command history
+description: |
+  Every command run in the ESXi Shell or over SSH in the last 7 days, per host and user. Start here when investigating any ESXi alert.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- Execution
+relevantTechniques:
+- T1059.004
+query: |
+  ESXiEvents(7d)
+  | where TimeGenerated > ago(7d)
+  | where EventType == "ShellCommand"
+  | project TimeGenerated, DvcHostname, ActorUsername, CommandLine
+  | order by DvcHostname asc, TimeGenerated asc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0

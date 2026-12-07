@@ -1,0 +1,30 @@
+id: 4d87984c-d12e-55ea-8803-d2faad788f9b
+name: ESXi - Root logins by source (14 days)
+description: |
+  Lists every successful root login per host and source over 14 days, to baseline who logs in directly and spot new sources.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- InitialAccess
+- PrivilegeEscalation
+relevantTechniques:
+- T1078
+query: |
+  ESXiEvents(14d)
+  | where TimeGenerated > ago(14d)
+  | where EventType == "LogonSuccess" and ActorUsername =~ "root"
+  | summarize Logins = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Processes = make_set(Process)
+      by DvcHostname, SrcIpAddr
+  | order by Logins desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

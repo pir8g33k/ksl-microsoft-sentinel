@@ -1,0 +1,43 @@
+id: 92c4fc0a-e860-59cc-b503-d56e351ebe2e
+name: ESXi - Suspicious file download or execution from the shell
+description: |
+  Detects shell commands that download files, make them executable or run binaries from temporary or datastore paths on an ESXi host. ESXi hosts should run no third-party binaries outside signed VIBs.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- CommandAndControl
+relevantTechniques:
+- T1059.004
+- T1105
+query: |
+  ESXiEvents()
+  | where EventType == "ShellCommand"
+  | where CommandLine has_any ("wget ", "curl ", "nohup ", "chmod +x", "chmod 777", "base64 -d", "/dev/tcp/")
+      or CommandLine matches regex @"(^|[\s;|&])(\./|/tmp/|/vmfs/volumes/)[^\s]+(\s|$)"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Commands = make_set(CommandLine, 10)
+      by DvcHostname, ActorUsername
+  | extend CommandLine = tostring(Commands[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: CommandLine
+version: 1.0.0
+kind: Scheduled
