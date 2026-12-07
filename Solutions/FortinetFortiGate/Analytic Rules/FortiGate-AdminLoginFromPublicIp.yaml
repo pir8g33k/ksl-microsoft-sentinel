@@ -1,0 +1,46 @@
+id: 877f7e0f-91f8-5c1e-9ba2-1711d15c4b4e
+name: FortiGate - Administrator login from a public or unapproved source
+description: |
+  Detects a successful administrator login (FortiOS log 32001) from a public IP address that is not in the optional FortiGateAdminSources watchlist. Management interfaces should not be reachable from the internet.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+- T1133
+query: |
+  let ApprovedSources = union isfuzzy=true
+      (datatable(Ip: string)[]),
+      (_GetWatchlist('FortiGateAdminSources') | project Ip = tostring(SearchKey));
+  FortiGateEvents()
+  | where EventType == "AdminLogonSuccess"
+  | where isnotempty(SrcIpAddr) and not(ipv4_is_private(SrcIpAddr)) and SrcIpAddr !in ("127.0.0.1")
+  | where SrcIpAddr !in (ApprovedSources)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Logins = count(),
+      Accounts = make_set(ActorUsername, 10), Interfaces = make_set(AdminInterface, 5)
+      by DvcHostname, SrcIpAddr
+  | extend ActorUsername = tostring(Accounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

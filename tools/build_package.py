@@ -10,6 +10,10 @@ from pathlib import Path
 import yaml
 
 SOL = Path(sys.argv[1])
+# Optional per-solution settings in <solution>/build.yaml; defaults keep the ESXi build unchanged.
+CFG = {"mainParser": "ESXiEvents", "title": "VMware ESXi for Microsoft Sentinel", "shortName": "ESXi"}
+if (SOL / "build.yaml").exists():
+    CFG.update(yaml.safe_load((SOL / "build.yaml").read_text(encoding="utf-8")) or {})
 
 def iso(d):
     n, u = int(d[:-1]), d[-1]
@@ -80,7 +84,7 @@ def parser_resource(path):
 
 
 PARSERS = dict(parser_resource(f) for f in sorted((SOL / "Parsers").glob("*.yaml")))
-MAIN_PARSER = "ESXiEvents"  # the parser the rules and hunting queries depend on
+MAIN_PARSER = CFG["mainParser"]  # the parser the rules and hunting queries depend on
 parser_res = PARSERS[MAIN_PARSER]
 parser_id = f"[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), '{MAIN_PARSER}')]"
 
@@ -174,10 +178,10 @@ pkg = SOL / "Package"
 pkg.mkdir(exist_ok=True)
 files = {
     "mainTemplate.json": template([parser_res] + [rule_res(r, True) for r in RULES] + [hunt_res(h, True) for h in HUNTING], enable,
-                                  "VMware ESXi for Microsoft Sentinel: ESXiEvents parser, analytic rules and hunting queries."),
-    "parser.json": template([parser_res], None, "ESXiEvents parser (KQL function) used by the rules and hunting queries."),
-    "analyticRules.json": template([rule_res(r, False) for r in RULES], enable, "ESXi analytic rules. Deploy parser.json first."),
-    "huntingQueries.json": template([hunt_res(h, False) for h in HUNTING], None, "ESXi hunting queries. Deploy parser.json first."),
+                                  f"{CFG['title']}: {MAIN_PARSER} parser, analytic rules and hunting queries."),
+    "parser.json": template([parser_res], None, f"{MAIN_PARSER} parser (KQL function) used by the rules and hunting queries."),
+    "analyticRules.json": template([rule_res(r, False) for r in RULES], enable, f"{CFG['shortName']} analytic rules. Deploy parser.json first."),
+    "huntingQueries.json": template([hunt_res(h, False) for h in HUNTING], None, f"{CFG['shortName']} hunting queries. Deploy parser.json first."),
 }
 for fname, res in PARSERS.items():
     if fname != MAIN_PARSER:

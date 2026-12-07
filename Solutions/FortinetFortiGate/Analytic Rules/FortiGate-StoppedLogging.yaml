@@ -1,0 +1,33 @@
+id: e8b0bbd5-1040-5e80-96ab-718d5e8b277e
+name: FortiGate - Firewall stopped sending logs
+description: |
+  Detects a FortiGate that sent logs in the last day but nothing in the last hour. Catches a dead forwarder, a broken network path, a changed syslog setting or a firewall that was switched off.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+- T1562.006
+query: |
+  let SilenceThreshold = 1h;
+  FortiGateEvents()
+  | where TimeGenerated > ago(1d)
+  | summarize LastSeen = max(TimeGenerated), Events = count() by DvcHostname, DvcId
+  | where LastSeen < ago(SilenceThreshold)
+  | extend SilentFor = now() - LastSeen
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0
+kind: Scheduled

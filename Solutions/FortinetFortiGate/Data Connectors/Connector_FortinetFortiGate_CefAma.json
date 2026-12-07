@@ -1,0 +1,136 @@
+{
+  "id": "KslFortinetFortiGateCefAma",
+  "title": "Fortinet FortiGate via CEF (AMA)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects Fortinet FortiGate logs through a Linux syslog forwarder running the Azure Monitor Agent, using the generic **Common Event Format (CEF) via AMA** data connector (the Microsoft solution's device-specific *Fortinet via AMA* connector is deprecated). Events land in the **CommonSecurityLog** table and are normalized by the **FortiGateEvents** parser that the analytic rules and hunting queries in this solution use.",
+  "additionalRequirementBanner": "This connector depends on the **FortiGateEvents** parser (Parsers/FortiGateEvents.yaml). Deploy it before the analytic rules. The parser can take 10 to 15 minutes to become available after deployment.",
+  "graphQueries": [
+    {
+      "metricName": "Total FortiGate events received",
+      "legend": "Fortinet FortiGate",
+      "baseQuery": "FortiGateEvents()"
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Events by firewall and category (last 24 hours)",
+      "query": "FortiGateEvents()\n| where TimeGenerated > ago(24h)\n| summarize count() by DvcHostname, EventCategory, EventType"
+    },
+    {
+      "description": "Administrator and SSL VPN logins",
+      "query": "FortiGateEvents()\n| where EventType in (\"AdminLogonSuccess\", \"AdminLogonFailure\", \"VpnLogonSuccess\", \"VpnLogonFailure\")\n| summarize count() by DvcHostname, EventType, ActorUsername, SrcIpAddr"
+    },
+    {
+      "description": "Configuration changes",
+      "query": "FortiGateEvents()\n| where EventType == \"ConfigChange\"\n| project TimeGenerated, DvcHostname, ActorUsername, SrcIpAddr, CfgPath, CfgObject, CfgAttribute"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "CommonSecurityLog (Fortinet)",
+      "lastDataReceivedQuery": "FortiGateEvents()\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "FortiGateEvents()\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(1d)"
+      ]
+    }
+  ],
+  "availability": {
+    "status": 1,
+    "isPreview": false
+  },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "Read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": {
+          "read": true,
+          "write": true,
+          "delete": true
+        }
+      },
+      {
+        "provider": "Microsoft.Insights/dataCollectionRules",
+        "permissionsDisplayText": "Monitoring Contributor (create and associate data collection rules).",
+        "providerDisplayName": "Data collection rules",
+        "scope": "ResourceGroup",
+        "requiredPermissions": {
+          "read": true,
+          "write": true
+        }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Linux syslog forwarder",
+        "description": "A Linux machine supported by the Azure Monitor Agent. On-premises machines must be onboarded to Azure Arc first."
+      },
+      {
+        "name": "Fortinet FortiGate",
+        "description": "Administrator access to the FortiGate CLI (or FortiManager) to configure config log syslogd setting."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Deploy the FortiGateEvents parser",
+      "description": "Deploy **Package/parser.json** (or **Package/mainTemplate.json** for parser, rules and hunting queries together). Optionally create a watchlist with alias **FortiGateAdminSources** from **Watchlists/FortiGateAdminSources.csv** to list the public IPs allowed to manage the firewalls."
+    },
+    {
+      "title": "2. Build the Linux syslog forwarder",
+      "description": "On the forwarder (with the log partition mounted on **/data**) run **Forwarder/install-forwarder.sh**. It sets up the 514 listeners, keeps FortiGate logs on **/data/syslog/fortigate/<firewall-ip>/<date>.log** instead of /var/log/syslog, and installs the housekeeping job. Alternatively run Microsoft's installer for the listeners only:",
+      "instructions": [
+        {
+          "parameters": {
+            "label": "Run on the forwarder",
+            "value": "sudo wget -O Forwarder_AMA_installer.py https://raw.githubusercontent.com/Azure/Azure-Sentinel/master/DataConnectors/Syslog/Forwarder_AMA_installer.py && sudo python3 Forwarder_AMA_installer.py"
+          },
+          "type": "CopyableLabel"
+        }
+      ]
+    },
+    {
+      "title": "3. Create the data collection rule",
+      "description": "Deploy **DCR/dcr-cef-fortigate.json** and **DCR/dcr-association.json** (or run **DCR/deploy-dcr.sh**). In the portal you can instead open **Common Event Format (CEF) via AMA**, select **Create data collection rule**, pick the forwarder and, if the wizard shows a Collect tab, collect facility **LOG_LOCAL7** at **LOG_INFO**."
+    },
+    {
+      "title": "4. Point the FortiGates at the forwarder",
+      "description": "Send syslog in CEF format to the forwarder on port 514. Microsoft's Fortinet instructions specify TCP (`set mode reliable`); UDP (`set mode udp`) is the FortiGate default. Apply **FortiGate/fortigate-syslog.conf** and the logging baseline in **FortiGate/fortigate-logging-baseline.conf**.",
+      "instructions": [
+        {
+          "parameters": {
+            "label": "FortiGate CLI",
+            "value": "config log syslogd setting\n    set status enable\n    set server \"<forwarder-ip>\"\n    set port 514\n    set mode reliable\n    set facility local7\n    set format cef\nend"
+          },
+          "type": "CopyableLabel"
+        }
+      ]
+    },
+    {
+      "title": "5. Verify",
+      "description": "Run the sample queries on this page. If **CommonSecurityLog** has no Fortinet rows, check the forwarder with `sudo tcpdump -i any port 514 -A -c 20`. See docs/DEPLOYMENT.md and docs/TROUBLESHOOTING.md."
+    }
+  ],
+  "metadata": {
+    "id": "5e2d8f1a-6b4c-4d7e-a3f9-8c1b0e6d2a47",
+    "version": "1.0.0",
+    "kind": "dataConnector",
+    "source": {
+      "kind": "community"
+    },
+    "author": {
+      "name": "James Eduard"
+    },
+    "support": {
+      "tier": "community",
+      "link": "https://github.com/pir8g33k/ksl-microsoft-sentinel/issues"
+    }
+  }
+}

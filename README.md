@@ -9,6 +9,7 @@ Each solution is self-contained and follows the folder layout of the official [A
 | Solution | Collection | Content | Guide |
 | --- | --- | --- | --- |
 | [VMware ESXi](Solutions/VMwareESXi) | Syslog via AMA | Parser, 15 analytic rules, 8 hunting queries, DCR templates, forwarder and ESXi scripts | [Deployment guide](Solutions/VMwareESXi/docs/DEPLOYMENT.md) |
+| [Fortinet FortiGate](Solutions/FortinetFortiGate) | CEF via AMA | Parser, 11 analytic rules, 7 hunting queries, CEF DCR templates, forwarder with local archive, FortiGate CLI baseline | [Deployment guide](Solutions/FortinetFortiGate/docs/DEPLOYMENT.md) |
 
 ## Layout of a solution
 

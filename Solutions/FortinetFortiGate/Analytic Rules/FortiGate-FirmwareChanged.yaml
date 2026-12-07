@@ -1,0 +1,39 @@
+id: 1db349dc-f409-56c8-92d9-e4fb24c6b48e
+name: FortiGate - Firmware upgraded or changed
+description: |
+  Detects a firmware upgrade or change on a FortiGate (FortiOS log 32103). Expected during maintenance windows; unexpected changes can indicate tampering.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1601
+query: |
+  FortiGateEvents()
+  | where EventType == "FirmwareChange"
+  | project TimeGenerated, DvcHostname, DvcVersion, ActorUsername, SrcIpAddr, AdminInterface,
+      LogDescription, Message
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

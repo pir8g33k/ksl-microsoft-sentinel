@@ -1,0 +1,799 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "FortiGate analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '2ae9bbc3-4eb6-577d-945b-27b9d197ef51')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - New administrator account created",
+        "description": "Detects creation of a FortiGate administrator account (configuration change on system.admin). A common persistence step after a firewall compromise.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "FortiGateEvents()\n| where EventType == \"ConfigChange\"\n| where CfgPath == \"system.admin\"\n| where DvcAction in (\"add\", \"added\") or Message has \"Add\"\n| project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,\n    NewAdmin = CfgObject, CfgAttribute, Message",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098",
+          "T1136"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '105dd5c9-3e9a-514a-9344-09500300d8bf')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Multiple failed administrator logins (brute force)",
+        "description": "Detects 5 or more failed administrator logins (FortiOS log 32002) against a FortiGate from one source within 10 minutes, over the GUI, SSH or the API.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 5;\nFortiGateEvents()\n| where EventType == \"AdminLogonFailure\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),\n    TargetAccounts = make_set(ActorUsername, 10), Interfaces = make_set(AdminInterface, 5)\n    by DvcHostname, SrcIpAddr\n| where Failures >= Threshold\n| extend ActorUsername = tostring(TargetAccounts[0])",
+        "queryFrequency": "PT10M",
+        "queryPeriod": "PT10M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '877f7e0f-91f8-5c1e-9ba2-1711d15c4b4e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Administrator login from a public or unapproved source",
+        "description": "Detects a successful administrator login (FortiOS log 32001) from a public IP address that is not in the optional FortiGateAdminSources watchlist. Management interfaces should not be reachable from the internet.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let ApprovedSources = union isfuzzy=true\n    (datatable(Ip: string)[]),\n    (_GetWatchlist('FortiGateAdminSources') | project Ip = tostring(SearchKey));\nFortiGateEvents()\n| where EventType == \"AdminLogonSuccess\"\n| where isnotempty(SrcIpAddr) and not(ipv4_is_private(SrcIpAddr)) and SrcIpAddr !in (\"127.0.0.1\")\n| where SrcIpAddr !in (ApprovedSources)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Logins = count(),\n    Accounts = make_set(ActorUsername, 10), Interfaces = make_set(AdminInterface, 5)\n    by DvcHostname, SrcIpAddr\n| extend ActorUsername = tostring(Accounts[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1133"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '1db349dc-f409-56c8-92d9-e4fb24c6b48e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Firmware upgraded or changed",
+        "description": "Detects a firmware upgrade or change on a FortiGate (FortiOS log 32103). Expected during maintenance windows; unexpected changes can indicate tampering.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "FortiGateEvents()\n| where EventType == \"FirmwareChange\"\n| project TimeGenerated, DvcHostname, DvcVersion, ActorUsername, SrcIpAddr, AdminInterface,\n    LogDescription, Message",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1601"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '293e943a-d224-579c-9806-402950f5b27f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Critical or high severity IPS detection",
+        "description": "Detects FortiGate IPS signatures with critical or high severity. Groups by attacker, target and signature so one attack produces one alert per 15 minutes.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "FortiGateEvents()\n| where EventType == \"IpsDetection\"\n| where ThreatSeverity in (\"critical\", \"high\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Hits = count(),\n    Actions = make_set(DvcAction, 5), TargetPorts = make_set(DstPortNumber, 10)\n    by DvcHostname, SrcIpAddr, DstIpAddr, ThreatName, ThreatSeverity",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1190",
+          "T1203"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DstIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'd6923bdd-be2e-5f56-89e2-49e1ac90e72c')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Scan or probing against the firewall itself",
+        "description": "Detects one source hitting 10 or more different ports, or 200 or more denied connections, on the FortiGate's own interfaces (local-in deny) within 10 minutes. Requires local-in deny logging (set local-in-deny-unicast enable).",
+        "severity": "Low",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let PortThreshold = 10;\nlet HitThreshold = 200;\nFortiGateEvents()\n| where EventType == \"LocalInDeny\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Hits = count(),\n    DistinctPorts = dcount(DstPortNumber), Ports = make_set(DstPortNumber, 20)\n    by DvcHostname, SrcIpAddr\n| where DistinctPorts >= PortThreshold or Hits >= HitThreshold",
+        "queryFrequency": "PT10M",
+        "queryPeriod": "PT10M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1046",
+          "T1595"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ecd408d3-8866-5b43-aca5-63cf0235c866')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Logging or log forwarding configuration changed",
+        "description": "Detects changes to FortiGate logging configuration (log.* paths such as log.syslogd.setting, log.syslogd.filter, log.setting, log.eventfilter). Attackers disable or redirect logging to hide activity; legitimate changes should match a change ticket.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "FortiGateEvents()\n| where EventType == \"ConfigChange\"\n| where CfgPath startswith \"log.\"\n| project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,\n    CfgPath, CfgObject, CfgAttribute, Message",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ed4f4a84-98ad-59aa-8687-692135b9762e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Malware detected by antivirus",
+        "description": "Detects files flagged by the FortiGate antivirus profile, blocked or passed. A passed (monitored) detection means the file reached the client.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "FortiGateEvents()\n| where EventType == \"MalwareDetection\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Detections = count(),\n    Actions = make_set(DvcAction, 5), Users = make_set(ActorUsername, 5)\n    by DvcHostname, SrcIpAddr, DstIpAddr, ThreatName\n| extend ActorUsername = tostring(Users[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1189",
+          "T1204"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DstIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e8b0bbd5-1040-5e80-96ab-718d5e8b277e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Firewall stopped sending logs",
+        "description": "Detects a FortiGate that sent logs in the last day but nothing in the last hour. Catches a dead forwarder, a broken network path, a changed syslog setting or a firewall that was switched off.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let SilenceThreshold = 1h;\nFortiGateEvents()\n| where TimeGenerated > ago(1d)\n| summarize LastSeen = max(TimeGenerated), Events = count() by DvcHostname, DvcId\n| where LastSeen < ago(SilenceThreshold)\n| extend SilentFor = now() - LastSeen",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '898e515a-9b22-531b-9b40-e5a53c169ccd')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - Successful login after repeated failures",
+        "description": "Detects a successful administrator or SSL VPN login from a source that failed 5 or more times against the same firewall in the hour before. Often the moment a brute force attempt succeeds.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let FailureThreshold = 5;\nlet Failures = FortiGateEvents()\n    | where EventType in (\"AdminLogonFailure\", \"VpnLogonFailure\")\n    | extend Channel = iff(EventType == \"AdminLogonFailure\", \"Admin\", \"VPN\")\n    | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)\n        by DvcHostname, SrcIpAddr, Channel\n    | where Failures >= FailureThreshold;\nFortiGateEvents()\n| where EventType in (\"AdminLogonSuccess\", \"VpnLogonSuccess\")\n| extend Channel = iff(EventType == \"AdminLogonSuccess\", \"Admin\", \"VPN\")\n| join kind=inner Failures on DvcHostname, SrcIpAddr, Channel\n| where TimeGenerated > FirstFailure\n| summarize SuccessTime = min(TimeGenerated), Accounts = make_set(ActorUsername, 10)\n    by DvcHostname, SrcIpAddr, Channel, Failures, FirstFailure, LastFailure\n| extend ActorUsername = tostring(Accounts[0])",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'a0072545-87d7-5438-b307-f64b9e6ddb82')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "FortiGate - SSL VPN brute force or password spraying",
+        "description": "Detects 10 or more failed SSL VPN logins (FortiOS log 39426) from one source within 10 minutes, or one source failing against 5 or more different accounts (password spraying). FortiOS 7.6.3 and later removes SSL VPN tunnel mode: if you have moved to IPsec or ZTNA, this rule goes quiet by design.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let FailureThreshold = 10;\nlet AccountThreshold = 5;\nFortiGateEvents()\n| where EventType == \"VpnLogonFailure\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),\n    DistinctAccounts = dcount(ActorUsername), TargetAccounts = make_set(ActorUsername, 20),\n    Countries = make_set(SrcCountry, 5)\n    by DvcHostname, SrcIpAddr\n| where Failures >= FailureThreshold or DistinctAccounts >= AccountThreshold\n| extend Pattern = iff(DistinctAccounts >= AccountThreshold, \"PasswordSpray\", \"BruteForce\"),\n    ActorUsername = tostring(TargetAccounts[0])",
+        "queryFrequency": "PT10M",
+        "queryPeriod": "PT10M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DvcHostname"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUsername"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

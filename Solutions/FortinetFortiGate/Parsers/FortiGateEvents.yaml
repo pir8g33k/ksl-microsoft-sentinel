@@ -1,0 +1,95 @@
+id: 0b6f4a2e-7c1d-5e3b-9a8f-2d4c6e8a1b35
+Function:
+  Title: FortiGateEvents - normalized FortiGate CEF events
+  Version: '1.0.0'
+  LastUpdated: '2026-12-07'
+Category: Microsoft Sentinel Parser
+FunctionName: FortiGateEvents
+FunctionAlias: FortiGateEvents
+Description: |
+  Normalizes FortiGate logs collected with the Common Event Format (CEF) via AMA
+  connector (CommonSecurityLog table) into one schema used by every analytic rule
+  and hunting query in this solution.
+
+  Which rows count as FortiGate
+  DeviceVendor == "Fortinet" and DeviceProduct starts with "Fortigate".
+
+  Output columns
+  TimeGenerated, EventVendor, EventProduct, DvcHostname, DvcId, DvcVersion, Vdom,
+  EventId, LogId, EventCategory, EventType, EventResult, DvcAction, LogLevel,
+  LogDescription, ActorUsername, AdminInterface, SrcIpAddr, SrcPortNumber, SrcCountry,
+  DstIpAddr, DstPortNumber, Protocol, PolicyId, ThreatName, ThreatSeverity,
+  CfgPath, CfgObject, CfgAttribute, Message, AdditionalExtensions
+
+  EventType values
+  AdminLogonSuccess, AdminLogonFailure, ConfigChange, FirmwareChange,
+  VpnLogonSuccess, VpnLogonFailure, IpsDetection, MalwareDetection, WebFilter,
+  DnsFilter, AppControl, Anomaly, LocalInDeny, LocalInAllow, TrafficDeny,
+  TrafficAllow, OtherEvent
+
+  FortiOS message IDs used (5-digit, in DeviceEventClassID)
+  32001 admin login success, 32002 admin login failed, 44546 / 44547 configuration
+  changed, 32103 firmware change, 39424 SSL VPN tunnel up, 39426 SSL VPN login fail.
+
+  Fortinet-specific fields (logid, vd, level, logdesc, remip, srccountry, cfgpath,
+  cfgobj, cfgattr, policyid, attack, virus, severity) are read from
+  AdditionalExtensions, where they arrive as FTNTFGT<field>=<value>. Field placement
+  can differ between FortiOS releases: validate against your own data with the
+  queries in docs/DEPLOYMENT.md before relying on the detections.
+FunctionQuery: |
+  CommonSecurityLog
+  | where DeviceVendor == "Fortinet" and DeviceProduct startswith "Fortigate"
+  | extend LogId          = extract(@"FTNTFGTlogid=(\d+)", 1, AdditionalExtensions),
+           LogSubtype     = extract(@"FTNTFGTsubtype=([^;]+)", 1, AdditionalExtensions),
+           LogLevel       = extract(@"FTNTFGTlevel=([^;]+)", 1, AdditionalExtensions),
+           Vdom           = extract(@"FTNTFGTvd=([^;]+)", 1, AdditionalExtensions),
+           LogDescription = extract(@"FTNTFGTlogdesc=([^;]+)", 1, AdditionalExtensions),
+           _remip         = extract(@"FTNTFGTremip=([0-9a-fA-F\.:]+)", 1, AdditionalExtensions),
+           SrcCountry     = extract(@"FTNTFGTsrccountry=([^;]+)", 1, AdditionalExtensions),
+           CfgPath        = extract(@"FTNTFGTcfgpath=([^;]+)", 1, AdditionalExtensions),
+           CfgObject      = extract(@"FTNTFGTcfgobj=([^;]+)", 1, AdditionalExtensions),
+           CfgAttribute   = extract(@"FTNTFGTcfgattr=([^;]+)", 1, AdditionalExtensions),
+           PolicyId       = extract(@"FTNTFGTpolicyid=(\d+)", 1, AdditionalExtensions),
+           _attack        = extract(@"FTNTFGTattack=([^;]+)", 1, AdditionalExtensions),
+           _virus         = extract(@"FTNTFGTvirus=([^;]+)", 1, AdditionalExtensions),
+           ThreatSeverity = tolower(extract(@"FTNTFGTseverity=([^;]+)", 1, AdditionalExtensions))
+  | extend EventId = tostring(DeviceEventClassID),
+           EventCategory = tolower(DeviceEventCategory),
+           DvcAction = tolower(DeviceAction)
+  | extend _deny = DvcAction in ("deny", "block", "blocked", "dropped", "drop", "reset")
+  | extend EventType = case(
+      EventId == "32001", "AdminLogonSuccess",
+      EventId == "32002", "AdminLogonFailure",
+      EventId in ("44546", "44547"), "ConfigChange",
+      EventId == "32103", "FirmwareChange",
+      EventId == "39424", "VpnLogonSuccess",
+      EventId == "39426", "VpnLogonFailure",
+      EventCategory startswith "utm:ips", "IpsDetection",
+      EventCategory startswith "utm:virus", "MalwareDetection",
+      EventCategory startswith "utm:webfilter", "WebFilter",
+      EventCategory startswith "utm:dns", "DnsFilter",
+      EventCategory startswith "utm:app-ctrl", "AppControl",
+      EventCategory startswith "utm:anomaly", "Anomaly",
+      EventCategory startswith "traffic:local" and _deny, "LocalInDeny",
+      EventCategory startswith "traffic:local", "LocalInAllow",
+      EventCategory startswith "traffic" and _deny, "TrafficDeny",
+      EventCategory startswith "traffic", "TrafficAllow",
+      "OtherEvent")
+  | extend EventVendor = "Fortinet",
+           EventProduct = "FortiGate",
+           DvcHostname = coalesce(DeviceName, Computer),
+           DvcId = DeviceExternalID,
+           DvcVersion = DeviceVersion,
+           EventResult = coalesce(tolower(EventOutcome), DvcAction),
+           ActorUsername = coalesce(SourceUserName, DestinationUserName),
+           AdminInterface = SourceProcessName,
+           SrcIpAddr = coalesce(SourceIP, _remip),
+           SrcPortNumber = SourcePort,
+           DstIpAddr = DestinationIP,
+           DstPortNumber = DestinationPort,
+           ThreatName = coalesce(_attack, _virus)
+  | project TimeGenerated, EventVendor, EventProduct, DvcHostname, DvcId, DvcVersion, Vdom,
+            EventId, LogId, EventCategory, EventType, EventResult, DvcAction, LogLevel,
+            LogDescription, ActorUsername, AdminInterface, SrcIpAddr, SrcPortNumber, SrcCountry,
+            DstIpAddr, DstPortNumber, Protocol, PolicyId, ThreatName, ThreatSeverity,
+            CfgPath, CfgObject, CfgAttribute, Message, AdditionalExtensions

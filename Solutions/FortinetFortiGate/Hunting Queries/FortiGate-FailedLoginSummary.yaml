@@ -1,0 +1,30 @@
+id: e48461f0-6cf6-57a4-8343-6193dc93845f
+name: FortiGate - Failed login summary
+description: |
+  Summarises failed administrator and SSL VPN logins per firewall, source and channel over 7 days, to tune the brute force thresholds and spot slow password spraying.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  FortiGateEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("AdminLogonFailure", "VpnLogonFailure")
+  | summarize Failures = count(), Accounts = make_set(ActorUsername, 20), Days = dcount(bin(TimeGenerated, 1d)),
+      Countries = make_set(SrcCountry, 5)
+      by DvcHostname, SrcIpAddr, EventType
+  | order by Failures desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

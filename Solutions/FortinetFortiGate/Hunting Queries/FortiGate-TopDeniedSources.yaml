@@ -1,0 +1,28 @@
+id: 831bb393-0caa-564f-b726-5b67c6a769e1
+name: FortiGate - Top denied sources
+description: |
+  Top 50 sources by denied connections (forward and local-in) over 24 hours, with the ports and destinations they tried. Useful for spotting scanners and misconfigured clients.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1595
+- T1046
+query: |
+  FortiGateEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventType in ("TrafficDeny", "LocalInDeny")
+  | summarize Denies = count(), DistinctPorts = dcount(DstPortNumber), Ports = make_set(DstPortNumber, 20),
+      Destinations = dcount(DstIpAddr), Countries = make_set(SrcCountry, 3)
+      by SrcIpAddr, EventType
+  | top 50 by Denies desc
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
