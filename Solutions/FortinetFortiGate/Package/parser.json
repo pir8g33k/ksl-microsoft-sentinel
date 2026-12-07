@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "FortiGateEvents parser (KQL function) used by the rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/FortiGateEvents')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "FortiGateEvents - normalized FortiGate CEF events",
+        "query": "CommonSecurityLog\n| where DeviceVendor == \"Fortinet\" and DeviceProduct startswith \"Fortigate\"\n| extend LogId          = extract(@\"FTNTFGTlogid=(\\d+)\", 1, AdditionalExtensions),\n         LogSubtype     = extract(@\"FTNTFGTsubtype=([^;]+)\", 1, AdditionalExtensions),\n         LogLevel       = extract(@\"FTNTFGTlevel=([^;]+)\", 1, AdditionalExtensions),\n         Vdom           = extract(@\"FTNTFGTvd=([^;]+)\", 1, AdditionalExtensions),\n         LogDescription = extract(@\"FTNTFGTlogdesc=([^;]+)\", 1, AdditionalExtensions),\n         _remip         = extract(@\"FTNTFGTremip=([0-9a-fA-F\\.:]+)\", 1, AdditionalExtensions),\n         SrcCountry     = extract(@\"FTNTFGTsrccountry=([^;]+)\", 1, AdditionalExtensions),\n         CfgPath        = extract(@\"FTNTFGTcfgpath=([^;]+)\", 1, AdditionalExtensions),\n         CfgObject      = extract(@\"FTNTFGTcfgobj=([^;]+)\", 1, AdditionalExtensions),\n         CfgAttribute   = extract(@\"FTNTFGTcfgattr=([^;]+)\", 1, AdditionalExtensions),\n         PolicyId       = extract(@\"FTNTFGTpolicyid=(\\d+)\", 1, AdditionalExtensions),\n         _attack        = extract(@\"FTNTFGTattack=([^;]+)\", 1, AdditionalExtensions),\n         _virus         = extract(@\"FTNTFGTvirus=([^;]+)\", 1, AdditionalExtensions),\n         ThreatSeverity = tolower(extract(@\"FTNTFGTseverity=([^;]+)\", 1, AdditionalExtensions))\n| extend EventId = tostring(DeviceEventClassID),\n         EventCategory = tolower(DeviceEventCategory),\n         DvcAction = tolower(DeviceAction)\n| extend _deny = DvcAction in (\"deny\", \"block\", \"blocked\", \"dropped\", \"drop\", \"reset\")\n| extend EventType = case(\n    EventId == \"32001\", \"AdminLogonSuccess\",\n    EventId == \"32002\", \"AdminLogonFailure\",\n    EventId in (\"44546\", \"44547\"), \"ConfigChange\",\n    EventId == \"32103\", \"FirmwareChange\",\n    EventId == \"39424\", \"VpnLogonSuccess\",\n    EventId == \"39426\", \"VpnLogonFailure\",\n    EventCategory startswith \"utm:ips\", \"IpsDetection\",\n    EventCategory startswith \"utm:virus\", \"MalwareDetection\",\n    EventCategory startswith \"utm:webfilter\", \"WebFilter\",\n    EventCategory startswith \"utm:dns\", \"DnsFilter\",\n    EventCategory startswith \"utm:app-ctrl\", \"AppControl\",\n    EventCategory startswith \"utm:anomaly\", \"Anomaly\",\n    EventCategory startswith \"traffic:local\" and _deny, \"LocalInDeny\",\n    EventCategory startswith \"traffic:local\", \"LocalInAllow\",\n    EventCategory startswith \"traffic\" and _deny, \"TrafficDeny\",\n    EventCategory startswith \"traffic\", \"TrafficAllow\",\n    \"OtherEvent\")\n| extend EventVendor = \"Fortinet\",\n         EventProduct = \"FortiGate\",\n         DvcHostname = coalesce(DeviceName, Computer),\n         DvcId = DeviceExternalID,\n         DvcVersion = DeviceVersion,\n         EventResult = coalesce(tolower(EventOutcome), DvcAction),\n         ActorUsername = coalesce(SourceUserName, DestinationUserName),\n         AdminInterface = SourceProcessName,\n         SrcIpAddr = coalesce(SourceIP, _remip),\n         SrcPortNumber = SourcePort,\n         DstIpAddr = DestinationIP,\n         DstPortNumber = DestinationPort,\n         ThreatName = coalesce(_attack, _virus)\n| project TimeGenerated, EventVendor, EventProduct, DvcHostname, DvcId, DvcVersion, Vdom,\n          EventId, LogId, EventCategory, EventType, EventResult, DvcAction, LogLevel,\n          LogDescription, ActorUsername, AdminInterface, SrcIpAddr, SrcPortNumber, SrcCountry,\n          DstIpAddr, DstPortNumber, Protocol, PolicyId, ThreatName, ThreatSeverity,\n          CfgPath, CfgObject, CfgAttribute, Message, AdditionalExtensions\n",
+        "functionAlias": "FortiGateEvents",
+        "version": 2
+      }
+    }
+  ]
+}
