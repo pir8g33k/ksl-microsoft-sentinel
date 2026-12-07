@@ -1,0 +1,40 @@
+id: d6923bdd-be2e-5f56-89e2-49e1ac90e72c
+name: FortiGate - Scan or probing against the firewall itself
+description: |
+  Detects one source hitting 10 or more different ports, or 200 or more denied connections, on the FortiGate's own interfaces (local-in deny) within 10 minutes. Requires local-in deny logging (set local-in-deny-unicast enable).
+severity: Low
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1595
+- T1046
+query: |
+  let PortThreshold = 10;
+  let HitThreshold = 200;
+  FortiGateEvents()
+  | where EventType == "LocalInDeny"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Hits = count(),
+      DistinctPorts = dcount(DstPortNumber), Ports = make_set(DstPortNumber, 20)
+      by DvcHostname, SrcIpAddr
+  | where DistinctPorts >= PortThreshold or Hits >= HitThreshold
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

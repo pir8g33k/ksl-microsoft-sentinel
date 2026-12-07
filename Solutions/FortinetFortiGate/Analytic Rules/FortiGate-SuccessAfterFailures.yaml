@@ -1,0 +1,51 @@
+id: 898e515a-9b22-531b-9b40-e5a53c169ccd
+name: FortiGate - Successful login after repeated failures
+description: |
+  Detects a successful administrator or SSL VPN login from a source that failed 5 or more times against the same firewall in the hour before. Often the moment a brute force attempt succeeds.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 15m
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1078
+query: |
+  let FailureThreshold = 5;
+  let Failures = FortiGateEvents()
+      | where EventType in ("AdminLogonFailure", "VpnLogonFailure")
+      | extend Channel = iff(EventType == "AdminLogonFailure", "Admin", "VPN")
+      | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)
+          by DvcHostname, SrcIpAddr, Channel
+      | where Failures >= FailureThreshold;
+  FortiGateEvents()
+  | where EventType in ("AdminLogonSuccess", "VpnLogonSuccess")
+  | extend Channel = iff(EventType == "AdminLogonSuccess", "Admin", "VPN")
+  | join kind=inner Failures on DvcHostname, SrcIpAddr, Channel
+  | where TimeGenerated > FirstFailure
+  | summarize SuccessTime = min(TimeGenerated), Accounts = make_set(ActorUsername, 10)
+      by DvcHostname, SrcIpAddr, Channel, Failures, FirstFailure, LastFailure
+  | extend ActorUsername = tostring(Accounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

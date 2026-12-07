@@ -1,0 +1,42 @@
+id: 293e943a-d224-579c-9806-402950f5b27f
+name: FortiGate - Critical or high severity IPS detection
+description: |
+  Detects FortiGate IPS signatures with critical or high severity. Groups by attacker, target and signature so one attack produces one alert per 15 minutes.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Execution
+relevantTechniques:
+- T1190
+- T1203
+query: |
+  FortiGateEvents()
+  | where EventType == "IpsDetection"
+  | where ThreatSeverity in ("critical", "high")
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Hits = count(),
+      Actions = make_set(DvcAction, 5), TargetPorts = make_set(DstPortNumber, 10)
+      by DvcHostname, SrcIpAddr, DstIpAddr, ThreatName, ThreatSeverity
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DstIpAddr
+version: 1.0.0
+kind: Scheduled
