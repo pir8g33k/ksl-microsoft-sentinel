@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+*.csv.bak
+esxi-syslog-*.csv
