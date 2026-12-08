@@ -1,0 +1,19 @@
+name: Fix script permissions
+# One-off: marks every tracked .sh file executable (web uploads store them as 100644).
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  chmod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark shell scripts executable
+        run: |
+          git ls-files -z '*.sh' | xargs -0 git update-index --chmod=+x
+          if git diff --cached --quiet; then echo "Nothing to change"; exit 0; fi
+          git diff --cached --summary
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Mark shell scripts executable"
+          git push
