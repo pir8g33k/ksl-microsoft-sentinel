@@ -1,0 +1,7 @@
+# Settings for tools/build_package.py
+mainParser: ImpervaWAFEvents
+title: Imperva Cloud WAF for Microsoft Sentinel
+shortName: Imperva
+# Imperva alerts carry IP and DNS (site) entities, no Host: group incidents by attacker IP.
+groupByEntities:
+- IP
