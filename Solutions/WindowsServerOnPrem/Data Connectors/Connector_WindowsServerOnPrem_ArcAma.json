@@ -1,0 +1,86 @@
+{
+  "id": "KslWindowsServerOnPremArcAma",
+  "title": "On-Prem Windows Server Security Events via AMA (Azure Arc)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects Security events from **on-premises Windows Servers** onboarded to **Azure Arc**, through the **Azure Monitor Agent** and a Data Collection Rule with custom XPath queries. Events land in the **SecurityEvent** table; the **OnPremWindowsEvents** parser keeps only rows from Arc machines and adds a readable EventType that the analytic rules and hunting queries in this solution use.",
+  "additionalRequirementBanner": "This connector depends on the **OnPremWindowsEvents** parser (Parsers/OnPremWindowsEvents.yaml). Deploy it before the analytic rules. The parser can take 10 to 15 minutes to become available after deployment.",
+  "graphQueries": [
+    {
+      "metricName": "Security events from on-prem Arc servers",
+      "legend": "On-prem Windows Servers",
+      "baseQuery": "OnPremWindowsEvents()"
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Events by server and type (last 24 hours)",
+      "query": "OnPremWindowsEvents()\n| where TimeGenerated > ago(24h)\n| summarize count() by Computer, EventType"
+    },
+    {
+      "description": "Failed logons by source",
+      "query": "OnPremWindowsEvents()\n| where EventType == \"LogonFailure\"\n| summarize Failures = count() by Computer, TargetAccount, IpAddress, LogonTypeName\n| order by Failures desc"
+    },
+    {
+      "description": "Agent health of on-prem servers",
+      "query": "Heartbeat\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| summarize LastHeartbeat = max(TimeGenerated) by Computer, Category, Version"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "SecurityEvent (Azure Arc machines)",
+      "lastDataReceivedQuery": "OnPremWindowsEvents()\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "OnPremWindowsEvents()\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(30d)"
+      ]
+    }
+  ],
+  "availability": { "status": 1, "isPreview": false },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": { "write": true, "read": true, "delete": true }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Azure Arc",
+        "description": "Servers onboarded to Azure Arc (Azure Connected Machine Onboarding role for the onboarding identity)."
+      },
+      {
+        "name": "Data Collection Rules",
+        "description": "Monitoring Contributor on the DCR resource group and Log Analytics Contributor on the workspace."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Check the servers",
+      "description": "Run **Arc/Invoke-ArcPreflight.ps1 -Region <region>** on each server: OS, TLS 1.2, outbound HTTPS to the Arc and Azure Monitor endpoints, legacy MMA."
+    },
+    {
+      "title": "2. Set the audit policy",
+      "description": "Apply **AuditPolicy/GPO-SETTINGS.md** through Group Policy (or **Set-AuditPolicyBaseline.ps1** on workgroup servers). AMA can only collect events Windows writes."
+    },
+    {
+      "title": "3. Onboard to Azure Arc",
+      "description": "Create an onboarding service principal (**Arc/New-ArcOnboardingServicePrincipal.sh**) and run **Arc/Install-ArcAgent.ps1** on each server, or use the script generated under **Azure Arc > Machines > Add**."
+    },
+    {
+      "title": "4. Deploy the DCR and AMA",
+      "description": "Run **DCR/deploy-dcr.sh <dcr-rg> <workspace-resource-id> <arc-rg>** to create the Security DCR, install AMA and associate every Windows Arc machine. Assign **Policy/assign-ama-dcr-policy.sh** so new servers are covered automatically."
+    },
+    {
+      "title": "5. Deploy the content",
+      "description": "Deploy **Package/mainTemplate.json** (parser, analytic rules, hunting queries). Use enableRules=false to tune first."
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+id: ca0d2ac2-52b6-49ab-83cb-0c308653da4f
+name: Windows On-Prem - Service installed from a suspicious path or command
+description: |
+  Detects a new service (4697) whose binary runs from a user-writable or temporary path, or through cmd, PowerShell or a script host. Remote execution tools such as PsExec and many ransomware operators install services this way.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+- Execution
+relevantTechniques:
+- T1543.003
+- T1569.002
+query: |
+  OnPremWindowsEvents()
+  | where EventType == "ServiceInstalled"
+  | where ServiceFileName has_any (@"\Users\", @"\Temp\", @"\AppData\", @"\ProgramData\", @"\Windows\Temp\", @"\PerfLogs\", @"C:\Recovery\")
+      or ServiceFileName has_any ("cmd.exe", "cmd /c", "powershell", "pwsh", "mshta", "rundll32", "regsvr32", "wscript", "cscript")
+  | project TimeGenerated, Computer, SubjectAccount, ServiceName, ServiceFileName
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: SubjectAccount
+version: 1.0.0
+kind: Scheduled

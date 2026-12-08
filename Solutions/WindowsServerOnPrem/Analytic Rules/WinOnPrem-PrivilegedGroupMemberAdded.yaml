@@ -1,0 +1,38 @@
+id: 3bb9ebe5-9147-4015-91bb-40487b2e579b
+name: Windows On-Prem - Member added to a privileged group
+description: |
+  Detects an account added (4728, 4732, 4756) to a built-in privileged group such as Administrators, Domain Admins, Enterprise Admins, Backup Operators or Remote Desktop Users on an on-premises server or domain controller.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098
+- T1078.002
+query: |
+  let PrivilegedGroups = dynamic(["Administrators", "Domain Admins", "Enterprise Admins", "Schema Admins",
+      "Backup Operators", "Account Operators", "Server Operators", "Remote Desktop Users", "DnsAdmins", "Group Policy Creator Owners"]);
+  OnPremWindowsEvents()
+  | where EventType == "PrivilegedGroupMemberAdded"
+  | where TargetUserName in~ (PrivilegedGroups)
+  | project TimeGenerated, Computer, Actor = SubjectAccount, MemberName, Group = TargetUserName, EventID, Activity
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+version: 1.0.0
+kind: Scheduled

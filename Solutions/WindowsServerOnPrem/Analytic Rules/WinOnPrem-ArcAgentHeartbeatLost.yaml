@@ -1,0 +1,34 @@
+id: 69e0cba8-8c40-410f-a63d-66be08dd34c6
+name: Windows On-Prem - Arc server stopped sending heartbeats
+description: |
+  Detects an on-premises Windows server whose Azure Monitor Agent sent heartbeats in the last day but none for 30 minutes. The server is down, lost outbound connectivity, or the agent was stopped or removed.
+severity: Low
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+  - Heartbeat
+queryFrequency: 30m
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: |
+  let Silence = 30m;
+  Heartbeat
+  | where ResourceProvider =~ "Microsoft.HybridCompute" or ComputerEnvironment == "Non-Azure"
+  | where Category == "Azure Monitor Agent" and OSType == "Windows"
+  | summarize LastHeartbeat = max(TimeGenerated), Version = take_any(Version) by Computer
+  | where LastHeartbeat < ago(Silence)
+  | extend SilentFor = now() - LastHeartbeat
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
+kind: Scheduled

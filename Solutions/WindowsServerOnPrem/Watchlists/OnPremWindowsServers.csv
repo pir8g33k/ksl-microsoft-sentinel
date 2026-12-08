@@ -1,0 +1,4 @@
+HostName,Site,Role,Criticality,Owner
+srv-dc01.contoso.local,HK-DC1,Domain Controller,High,Infrastructure
+srv-file01.contoso.local,HK-DC1,File Server,Medium,Infrastructure
+srv-app01.contoso.local,HK-DC2,Application Server,Medium,Applications

@@ -1,0 +1,26 @@
+id: 7d497b60-0b4f-4390-a977-2cb0cc63750c
+name: Windows On-Prem - Expected Event IDs missing per server
+description: |
+  Compares the Event IDs each server sent in 7 days with the IDs the DCR collects and the rules need. A missing ID points to an audit policy gap (run AuditPolicy/Get-AuditPolicyStatus.ps1 on that server); 1102 and 4719 are normally absent.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.002
+query: |
+  let Expected = dynamic([4624, 4625, 4648, 4672, 4688, 4697, 4720, 4726, 4728, 4732, 4740, 4756]);
+  OnPremWindowsEvents()
+  | where TimeGenerated > ago(7d)
+  | summarize Seen = make_set(EventID, 100) by Computer
+  | extend Missing = set_difference(Expected, Seen)
+  | where array_length(Missing) > 0
+  | project Computer, Missing, Seen
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

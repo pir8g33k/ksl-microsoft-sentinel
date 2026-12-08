@@ -1,0 +1,763 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsServerOnPrem analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '0d18a06f-f939-4f94-9ba4-5edca9e188fa')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Surge of account lockouts",
+        "description": "Detects 5 or more distinct accounts locked out (4740) within 30 minutes. A burst of lockouts usually means password spraying, a brute force tool, or a service running with an old password.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let LockoutThreshold = 5;\nOnPremWindowsEvents()\n| where EventType == \"AccountLockedOut\"\n| summarize LockedAccounts = dcount(TargetAccount), Accounts = make_set(TargetAccount, 50),\n    StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Computer\n| where LockedAccounts >= LockoutThreshold",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "PT30M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "Impact"
+        ],
+        "techniques": [
+          "T1110",
+          "T1531"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '69e0cba8-8c40-410f-a63d-66be08dd34c6')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Arc server stopped sending heartbeats",
+        "description": "Detects an on-premises Windows server whose Azure Monitor Agent sent heartbeats in the last day but none for 30 minutes. The server is down, lost outbound connectivity, or the agent was stopped or removed.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 30m;\nHeartbeat\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| where Category == \"Azure Monitor Agent\" and OSType == \"Windows\"\n| summarize LastHeartbeat = max(TimeGenerated), Version = take_any(Version) by Computer\n| where LastHeartbeat < ago(Silence)\n| extend SilentFor = now() - LastHeartbeat",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '0892ee88-467a-4312-be16-015d666a314e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Audit policy changed on a server",
+        "description": "Detects a change to the system audit policy (4719). Turning auditing off stops the events every other rule depends on. Expected only during approved Group Policy changes.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremWindowsEvents()\n| where EventType == \"AuditPolicyChanged\"\n| where SubjectUserName !endswith \"$\" or AuditPolicyChanges has \"removed\"\n| project TimeGenerated, Computer, SubjectAccount, SubcategoryGuid, AuditPolicyChanges",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "SubjectAccount"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '781b6d93-780e-42f3-bcee-ddce34bfe3a0')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Explicit credentials used against many servers",
+        "description": "Detects one account using explicit credentials (4648) against 5 or more distinct target servers within an hour. Typical of lateral movement with stolen credentials (RunAs, PsExec, WMI, scripted logons).",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let TargetThreshold = 5;\nOnPremWindowsEvents()\n| where EventType == \"ExplicitCredentialLogon\"\n| where isnotempty(TargetServerName) and TargetServerName !in (\"localhost\", \"-\")\n| where SubjectUserName !endswith \"$\"\n| summarize Targets = dcount(TargetServerName), TargetServers = make_set(TargetServerName, 25),\n    StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Computer, SubjectAccount, TargetAccount\n| where Targets >= TargetThreshold",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1021",
+          "T1078"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetAccount"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '9efd0473-5e65-44fc-8896-dcad7a6f7d78')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - User account created on a server",
+        "description": "Detects a user account created (4720) on an on-premises server. On member servers a new local account is unusual and a common persistence step; on domain controllers, compare with joiner tickets.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremWindowsEvents()\n| where EventType == \"UserCreated\"\n| project TimeGenerated, Computer, Actor = SubjectAccount, NewAccount = TargetAccount, Activity",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1136"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'c65b018e-1a9e-43e0-9da0-a22b5a8d7ded')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Password spraying from one source",
+        "description": "Detects one source IP failing to log on (4625) as 10 or more distinct accounts across on-premises servers within 30 minutes. Password spraying tries a few passwords against many accounts to stay under lockout thresholds.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let AccountThreshold = 10;\nOnPremWindowsEvents()\n| where EventType == \"LogonFailure\" and isnotempty(IpAddress) and IpAddress !in (\"-\", \"127.0.0.1\", \"::1\")\n| summarize Attempts = count(), DistinctAccounts = dcount(TargetAccount), Accounts = make_set(TargetAccount, 25),\n    Servers = make_set(Computer, 10), StartTime = min(TimeGenerated), EndTime = max(TimeGenerated)\n    by IpAddress\n| where DistinctAccounts >= AccountThreshold\n| extend Computer = tostring(Servers[0])",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "PT30M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '3bb9ebe5-9147-4015-91bb-40487b2e579b')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Member added to a privileged group",
+        "description": "Detects an account added (4728, 4732, 4756) to a built-in privileged group such as Administrators, Domain Admins, Enterprise Admins, Backup Operators or Remote Desktop Users on an on-premises server or domain controller.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let PrivilegedGroups = dynamic([\"Administrators\", \"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\",\n    \"Backup Operators\", \"Account Operators\", \"Server Operators\", \"Remote Desktop Users\", \"DnsAdmins\", \"Group Policy Creator Owners\"]);\nOnPremWindowsEvents()\n| where EventType == \"PrivilegedGroupMemberAdded\"\n| where TargetUserName in~ (PrivilegedGroups)\n| project TimeGenerated, Computer, Actor = SubjectAccount, MemberName, Group = TargetUserName, EventID, Activity",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'f2809b92-5f77-465b-b6ef-d32ffdcb7f95')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Security event log cleared",
+        "description": "Detects the Security event log being cleared (1102) on an on-premises server. Attackers clear the log to remove evidence; administrators rarely need to.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremWindowsEvents()\n| where EventType == \"SecurityLogCleared\"\n| project TimeGenerated, Computer, SubjectAccount, SubjectUserName, Activity, ArcResourceId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1070"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "SubjectAccount"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '217398fb-a2c3-4821-918d-d17917682e23')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Server still alive but stopped sending Security events",
+        "description": "Detects an Arc-enabled server whose Azure Monitor Agent still sends Heartbeat but which has sent no SecurityEvent rows for 2 hours, after sending them in the previous day. Usually a removed DCR association, a changed XPath, an audit policy change or log tampering.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 2h;\nlet RecentlyActive = OnPremWindowsEvents()\n    | summarize LastSecurityEvent = max(TimeGenerated) by Computer;\nHeartbeat\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| where Category == \"Azure Monitor Agent\"\n| summarize LastHeartbeat = max(TimeGenerated) by Computer\n| where LastHeartbeat > ago(30m)\n| join kind=inner RecentlyActive on Computer\n| where LastSecurityEvent < ago(Silence)\n| project Computer, LastHeartbeat, LastSecurityEvent, SilentFor = now() - LastSecurityEvent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ca6ad73d-eace-4d95-8545-e7325d0e8079')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Successful logon after repeated failures",
+        "description": "Detects 10 or more failed logons (4625) for one account from one source against an on-premises server, followed by a successful logon (4624) for the same account and source within the hour. A likely successful brute force or password guess.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let FailureThreshold = 10;\nlet Failures = OnPremWindowsEvents()\n    | where EventType == \"LogonFailure\" and isnotempty(IpAddress) and IpAddress != \"-\"\n    | summarize Failed = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)\n        by Computer, TargetAccount, IpAddress\n    | where Failed >= FailureThreshold;\nFailures\n| join kind=inner (\n    OnPremWindowsEvents()\n    | where EventType == \"LogonSuccess\"\n    | project SuccessTime = TimeGenerated, Computer, TargetAccount, IpAddress, LogonTypeName\n  ) on Computer, TargetAccount, IpAddress\n| where SuccessTime > FirstFailure\n| summarize Failed = max(Failed), FirstFailure = min(FirstFailure), FirstSuccess = min(SuccessTime),\n    LogonTypes = make_set(LogonTypeName, 5) by Computer, TargetAccount, IpAddress",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetAccount"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ff1294ee-389a-4f54-82ab-aa7c5ab574d3')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Encoded or download-cradle PowerShell",
+        "description": "Detects PowerShell started (4688) with an encoded command, hidden window and bypass flags, or a download cradle. Needs process creation auditing with command line enabled (AuditPolicy/Set-AuditPolicyBaseline.ps1).",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremWindowsEvents()\n| where EventType == \"ProcessCreated\"\n| where NewProcessName has_any (@\"\\powershell.exe\", @\"\\pwsh.exe\")\n| where CommandLine has_any (\" -enc\", \" -encodedcommand\", \" -ec \", \"FromBase64String\", \"DownloadString\", \"DownloadFile\",\n    \"Invoke-WebRequest\", \"IWR \", \"Net.WebClient\", \"Invoke-Expression\", \"IEX(\", \"IEX (\")\n    or (CommandLine has \"-w\" and CommandLine has \"hidden\" and CommandLine has_any (\"bypass\", \"-nop\"))\n| project TimeGenerated, Computer, SubjectAccount, ParentProcessName, NewProcessName, CommandLine",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1027",
+          "T1059"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "SubjectAccount"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ca0d2ac2-52b6-49ab-83cb-0c308653da4f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows On-Prem - Service installed from a suspicious path or command",
+        "description": "Detects a new service (4697) whose binary runs from a user-writable or temporary path, or through cmd, PowerShell or a script host. Remote execution tools such as PsExec and many ransomware operators install services this way.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremWindowsEvents()\n| where EventType == \"ServiceInstalled\"\n| where ServiceFileName has_any (@\"\\Users\\\", @\"\\Temp\\\", @\"\\AppData\\\", @\"\\ProgramData\\\", @\"\\Windows\\Temp\\\", @\"\\PerfLogs\\\", @\"C:\\Recovery\\\")\n    or ServiceFileName has_any (\"cmd.exe\", \"cmd /c\", \"powershell\", \"pwsh\", \"mshta\", \"rundll32\", \"regsvr32\", \"wscript\", \"cscript\")\n| project TimeGenerated, Computer, SubjectAccount, ServiceName, ServiceFileName",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation",
+          "Execution"
+        ],
+        "techniques": [
+          "T1543",
+          "T1569"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "SubjectAccount"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

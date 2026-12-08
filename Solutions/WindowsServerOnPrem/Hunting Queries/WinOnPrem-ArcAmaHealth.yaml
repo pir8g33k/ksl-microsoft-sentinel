@@ -1,0 +1,28 @@
+id: 64529575-199c-498f-b1b8-c29c37cf4717
+name: Windows On-Prem - Arc and AMA health by server
+description: |
+  Lists every non-Azure Windows server reporting through the Azure Monitor Agent with its last heartbeat, agent version and how long it has been silent. Run it first when validating a deployment.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+  - Heartbeat
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  Heartbeat
+  | where TimeGenerated > ago(1d)
+  | where ResourceProvider =~ "Microsoft.HybridCompute" or ComputerEnvironment == "Non-Azure"
+  | where OSType == "Windows"
+  | summarize LastHeartbeat = max(TimeGenerated), Category = take_any(Category), Version = take_any(Version),
+      ResourceId = take_any(_ResourceId) by Computer
+  | extend MinutesSilent = datetime_diff("minute", now(), LastHeartbeat)
+  | order by MinutesSilent desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
