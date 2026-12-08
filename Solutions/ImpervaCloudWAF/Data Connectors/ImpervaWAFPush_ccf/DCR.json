@@ -1,0 +1,127 @@
+{
+  "name": "ImpervaWAFPushDCR",
+  "apiVersion": "2021-09-01-preview",
+  "type": "Microsoft.Insights/dataCollectionRules",
+  "location": "{{location}}",
+  "properties": {
+    "dataCollectionEndpointId": "{{dataCollectionEndpointId}}",
+    "streamDeclarations": {
+      "Custom-ImpervaWAFPush": {
+        "columns": [
+          {
+            "name": "TimeGenerated",
+            "type": "datetime"
+          },
+          {
+            "name": "DeviceVendor",
+            "type": "string"
+          },
+          {
+            "name": "DeviceProduct",
+            "type": "string"
+          },
+          {
+            "name": "SignatureId",
+            "type": "string"
+          },
+          {
+            "name": "EventName",
+            "type": "string"
+          },
+          {
+            "name": "Severity",
+            "type": "string"
+          },
+          {
+            "name": "Action",
+            "type": "string"
+          },
+          {
+            "name": "SourceIP",
+            "type": "string"
+          },
+          {
+            "name": "SourcePort",
+            "type": "int"
+          },
+          {
+            "name": "RequestURL",
+            "type": "string"
+          },
+          {
+            "name": "RequestMethod",
+            "type": "string"
+          },
+          {
+            "name": "QueryString",
+            "type": "string"
+          },
+          {
+            "name": "HttpStatus",
+            "type": "int"
+          },
+          {
+            "name": "Protocol",
+            "type": "string"
+          },
+          {
+            "name": "UserAgent",
+            "type": "string"
+          },
+          {
+            "name": "ClientType",
+            "type": "string"
+          },
+          {
+            "name": "SiteName",
+            "type": "string"
+          },
+          {
+            "name": "SiteId",
+            "type": "string"
+          },
+          {
+            "name": "CountryCode",
+            "type": "string"
+          },
+          {
+            "name": "XForwardedFor",
+            "type": "string"
+          },
+          {
+            "name": "PoP",
+            "type": "string"
+          },
+          {
+            "name": "FileId",
+            "type": "string"
+          },
+          {
+            "name": "Extension",
+            "type": "dynamic"
+          }
+        ]
+      }
+    },
+    "destinations": {
+      "logAnalytics": [
+        {
+          "workspaceResourceId": "{{workspaceResourceId}}",
+          "name": "clv2ws1"
+        }
+      ]
+    },
+    "dataFlows": [
+      {
+        "streams": [
+          "Custom-ImpervaWAFPush"
+        ],
+        "destinations": [
+          "clv2ws1"
+        ],
+        "transformKql": "source",
+        "outputStream": "Custom-ImpervaWAFPush_CL"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "ImpervaWAFPushConnector",
+  "apiVersion": "2024-09-01",
+  "type": "Microsoft.SecurityInsights/dataConnectors",
+  "location": "{{location}}",
+  "kind": "Push",
+  "properties": {
+    "connectorDefinitionName": "ImpervaWAFPush",
+    "dcrConfig": {
+      "streamName": "Custom-ImpervaWAFPush",
+      "dataCollectionEndpoint": "[[parameters('dcrConfig').dataCollectionEndpoint]",
+      "dataCollectionRuleImmutableId": "[[parameters('dcrConfig').dataCollectionRuleImmutableId]"
+    },
+    "auth": {
+      "type": "Push",
+      "AppId": "[[parameters('auth').appId]",
+      "ServicePrincipalId": "[[parameters('auth').servicePrincipalId]"
+    },
+    "request": {
+      "RetryCount": 1
+    },
+    "response": {
+      "eventsJsonPaths": [
+        "$"
+      ]
+    }
+  }
+}
