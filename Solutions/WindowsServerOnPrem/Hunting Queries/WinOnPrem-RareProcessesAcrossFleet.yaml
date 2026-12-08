@@ -1,0 +1,29 @@
+id: 84ae46c9-f314-4ae9-af3c-de557b7e7145
+name: Windows On-Prem - Rare processes across the server fleet
+description: |
+  Processes (4688) seen on only one or two servers in 7 days, with their parent and a sample command line. Rare binaries on servers are often admin tools dropped by an attacker.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- Execution
+relevantTechniques:
+- T1204
+- T1059
+query: |
+  OnPremWindowsEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType == "ProcessCreated"
+  | extend Process = tolower(tostring(split(NewProcessName, @"\")[-1]))
+  | summarize Servers = dcount(Computer), Executions = count(), Hosts = make_set(Computer, 5),
+      SampleCommandLine = take_any(CommandLine), Parent = take_any(ParentProcessName) by Process
+  | where Servers <= 2
+  | extend Computer = tostring(Hosts[0])
+  | order by Executions asc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

@@ -1,0 +1,39 @@
+id: f77592d6-c272-4b26-bcf2-83585f0d1d60
+name: Windows On-Prem - Account logging on from a new source
+description: |
+  Interactive and RDP logons in the last day from a source IP the account did not use in the previous 14 days. Good for spotting stolen credentials used from a new workstation.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- InitialAccess
+- LateralMovement
+relevantTechniques:
+- T1078
+query: |
+  let Baseline = OnPremWindowsEvents()
+      | where TimeGenerated between (ago(15d) .. ago(1d))
+      | where EventType == "LogonSuccess" and LogonType in (2, 10, 11)
+      | distinct TargetAccount, IpAddress;
+  OnPremWindowsEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventType == "LogonSuccess" and LogonType in (2, 10, 11)
+  | where isnotempty(IpAddress) and IpAddress != "-"
+  | join kind=leftanti Baseline on TargetAccount, IpAddress
+  | summarize FirstSeen = min(TimeGenerated), Logons = count(), Servers = make_set(Computer, 10) by TargetAccount, IpAddress
+  | extend Computer = tostring(Servers[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetAccount
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+version: 1.0.0
