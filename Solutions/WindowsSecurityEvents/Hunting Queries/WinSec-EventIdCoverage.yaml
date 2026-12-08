@@ -1,0 +1,23 @@
+id: 5f5c88b8-10fa-4abe-ae7a-589edb21d8fd
+name: Windows - Security Event ID coverage per server
+description: |
+  Counts SecurityEvent rows per server and Event ID over 24 hours. Compare the result with the XPath queries in the DCR: missing IDs point to an audit policy gap, extra IDs to a second DCR on the same server.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(1d)
+  | summarize Events = count(), LastSeen = max(TimeGenerated) by Computer, EventID, Activity
+  | order by Computer asc, Events desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

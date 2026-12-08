@@ -1,0 +1,26 @@
+id: e2a4b306-89b9-4a9d-a656-a8d7c7d46ca7
+name: Windows - Azure Monitor Agent heartbeat by server
+description: |
+  Lists every Windows server reporting through the Azure Monitor Agent with its last heartbeat and environment (Azure or Non-Azure for Arc). Servers missing here have an agent or network problem, not an XPath problem.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - Heartbeat
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  Heartbeat
+  | where TimeGenerated > ago(1d)
+  | where Category == "Azure Monitor Agent" and OSType == "Windows"
+  | summarize arg_max(TimeGenerated, Version, ComputerEnvironment, ResourceGroup) by Computer
+  | project-rename LastHeartbeat = TimeGenerated
+  | extend MinutesSinceHeartbeat = datetime_diff("minute", now(), LastHeartbeat)
+  | order by MinutesSinceHeartbeat desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
