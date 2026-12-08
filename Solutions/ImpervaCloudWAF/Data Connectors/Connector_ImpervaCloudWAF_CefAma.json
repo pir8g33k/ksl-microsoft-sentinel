@@ -1,0 +1,123 @@
+{
+  "id": "KslImpervaCloudWAFCefAma",
+  "title": "Imperva Cloud WAF via syslog (CEF via AMA)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects Imperva Cloud WAF (Incapsula) SIEM logs through a Linux collector running Imperva's **incapsula-logs-downloader** and the Azure Monitor Agent. The downloader pulls the log files from Imperva's log repository (Imperva API delivery method) and replays every CEF event to the local rsyslog; the generic **Common Event Format (CEF) via AMA** data connector sends them to **CommonSecurityLog**. Imperva Cloud WAF cannot send syslog itself. Query with the **ImpervaWAFEvents** parser.",
+  "additionalRequirementBanner": "This connector depends on the **ImpervaWAFEvents** parser (Parsers/ImpervaWAFEvents.yaml). Deploy it before the analytic rules. The parser can take 10 to 15 minutes to become available after deployment.",
+  "graphQueries": [
+    {
+      "metricName": "Total Imperva events received",
+      "legend": "Imperva Cloud WAF (CEF)",
+      "baseQuery": "CommonSecurityLog\n| where DeviceVendor =~ \"Incapsula\""
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Events by site and result (last 24 hours)",
+      "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(24h)\n| summarize count() by SiteName, EventResult"
+    },
+    {
+      "description": "Attacks by type and result",
+      "query": "ImpervaWAFEvents()\n| where IsAttack\n| summarize count() by EventName, EventResult\n| order by count_ desc"
+    },
+    {
+      "description": "Top blocked sources",
+      "query": "ImpervaWAFEvents()\n| where EventResult == \"Blocked\"\n| summarize Blocked = count() by SrcIpAddr\n| top 20 by Blocked"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "CommonSecurityLog (Imperva)",
+      "lastDataReceivedQuery": "CommonSecurityLog\n| where DeviceVendor =~ \"Incapsula\"\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "CommonSecurityLog\n| where DeviceVendor =~ \"Incapsula\"\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(1d)"
+      ]
+    }
+  ],
+  "availability": {
+    "status": 1,
+    "isPreview": false
+  },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "Read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": {
+          "read": true,
+          "write": true,
+          "delete": true
+        }
+      },
+      {
+        "provider": "Microsoft.Insights/dataCollectionRules",
+        "permissionsDisplayText": "Monitoring Contributor (create and associate data collection rules).",
+        "providerDisplayName": "Data collection rules",
+        "scope": "ResourceGroup",
+        "requiredPermissions": {
+          "read": true,
+          "write": true
+        }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Linux syslog forwarder",
+        "description": "A Linux machine supported by the Azure Monitor Agent. On-premises machines must be onboarded to Azure Arc first."
+      },
+      {
+        "name": "Fortinet FortiGate",
+        "description": "Administrator access to the FortiGate CLI (or FortiManager) to configure config log syslogd setting."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Create the Imperva API connection",
+      "description": "Imperva console: **Account Management > SIEM Logs > Log Configuration > Add connection**, delivery method **Imperva API**, then **Generate API keys** and copy the API ID, API key and Log Server URL. Add log type **Cloud WAF**, format **CEF**, encryption **off** (or upload a public key and install with --with-decryption), state **Enabled**."
+    },
+    {
+      "title": "2. Build the collector",
+      "description": "On a Linux VM (Azure VM, or on-premises onboarded to **Azure Arc**) run **Forwarder/install-imperva-collector.sh**, then fill in **/etc/imperva/logs-downloader.env** and start the service.",
+      "instructions": [
+        {
+          "parameters": {
+            "label": "Run on the collector",
+            "value": "sudo ./install-imperva-collector.sh\nsudo nano /etc/imperva/logs-downloader.env\nsudo systemctl restart imperva-logs"
+          },
+          "type": "CopyableLabel"
+        }
+      ]
+    },
+    {
+      "title": "3. Create the data collection rule",
+      "description": "Run **DCR/deploy-dcr.sh** (or deploy **DCR/dcr-cef-imperva.json** and **DCR/dcr-association.json**). In the portal you can instead open **Common Event Format (CEF) via AMA**, create a data collection rule, select the collector and, if the wizard shows a Collect tab, collect facility **LOG_DAEMON** at **LOG_INFO**. The downloader always sends daemon.info."
+    },
+    {
+      "title": "4. Verify",
+      "description": "Run the sample queries on this page. If **CommonSecurityLog** has no Incapsula rows, check the downloader with `journalctl -u imperva-logs` and the local hand-off with `sudo tcpdump -i lo -A port 514`. See docs/DEPLOYMENT.md and docs/TROUBLESHOOTING.md."
+    }
+  ],
+  "metadata": {
+    "id": "3c9e1b47-5a2d-4f8e-b6c1-7d0a2e9f4b13",
+    "version": "1.0.0",
+    "kind": "dataConnector",
+    "source": {
+      "kind": "community"
+    },
+    "author": {
+      "name": "James Eduard"
+    },
+    "support": {
+      "tier": "community",
+      "link": "https://github.com/pir8g33k/ksl-microsoft-sentinel/issues"
+    }
+  }
+}
