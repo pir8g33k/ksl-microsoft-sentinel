@@ -1,0 +1,47 @@
+id: ab3112e3-edb7-5a5a-9991-0a0b6ad7764b
+name: Imperva - SQL injection pattern reached the origin
+description: |
+  Detects requests carrying common SQL injection strings in the URL or query string that Imperva did not block or challenge. Imperva blocks most of these; one that passes points at a policy gap or a rule in alert-only mode.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where EventResult == "Allowed"
+  | extend Request = tolower(url_decode(strcat(Url, "?", UrlQuery)))
+  | where Request matches regex @"(union(\s+all)?\s+select|'\s*or\s*'?1'?\s*=\s*'?1|\bor\s+1\s*=\s*1|sleep\s*\(|benchmark\s*\(|waitfor\s+delay|pg_sleep\s*\(|xp_cmdshell|information_schema|load_file\s*\(|into\s+outfile|extractvalue\s*\(|updatexml\s*\()"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Urls = make_set(Url, 10), Queries = make_set(UrlQuery, 10), StatusCodes = make_set(HttpStatusCode, 5),
+      EventNames = make_set(EventName, 5)
+      by SrcIpAddr, SiteName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

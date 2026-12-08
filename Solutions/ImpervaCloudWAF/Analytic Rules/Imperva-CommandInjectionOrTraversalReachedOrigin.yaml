@@ -1,0 +1,49 @@
+id: a01a7ae8-9e28-50f5-9954-31ac0be74dca
+name: Imperva - Command injection or path traversal pattern reached the origin
+description: |
+  Detects requests carrying operating system command injection or path traversal strings (/etc/passwd, ../, cmd.exe, /bin/sh, $(...)) in the URL or query string that Imperva did not block or challenge.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Execution
+relevantTechniques:
+- T1190
+- T1059
+query: |
+  ImpervaWAFEvents()
+  | where EventResult == "Allowed"
+  | extend Request = tolower(url_decode(url_decode(strcat(Url, "?", UrlQuery))))
+  | where Request matches regex @"(/etc/passwd|/etc/shadow|win\.ini|boot\.ini|\.\./|\.\.\\|cmd\.exe|powershell|/bin/(ba)?sh|\$\(|[;|&]\s*(wget|curl|cat|id|whoami|uname)\b|nc\s+-e|/dev/tcp/)"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Urls = make_set(Url, 10), Queries = make_set(UrlQuery, 10), StatusCodes = make_set(HttpStatusCode, 5),
+      EventNames = make_set(EventName, 5)
+      by SrcIpAddr, SiteName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

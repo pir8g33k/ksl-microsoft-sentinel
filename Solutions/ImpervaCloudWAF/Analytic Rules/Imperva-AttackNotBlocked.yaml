@@ -1,0 +1,45 @@
+id: fca96134-05d1-5374-86bb-aad3998d5b5f
+name: Imperva - Attack detected but not blocked
+description: |
+  Detects requests that Imperva classified as an attack (EventName is not Normal) but passed to the origin instead of blocking or challenging. Usually a security rule set to alert-only, or a site in monitoring mode. Check the site's WAF policy and whether the origin was affected.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where IsAttack and EventResult == "Allowed"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Urls = make_set(Url, 10), Rules = make_set(RuleName, 5), Actions = make_set(DvcAction, 5),
+      StatusCodes = make_set(HttpStatusCode, 5)
+      by SrcIpAddr, SiteName, EventName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled
