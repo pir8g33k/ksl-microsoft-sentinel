@@ -1,0 +1,49 @@
+id: c4a43112-8b34-5d93-899b-ee73b1ce12cc
+name: Imperva - Brute force or credential stuffing against a login page
+description: |
+  Detects 30 or more POST requests to login, sign-in or token endpoints from one source to one site within 15 minutes. Needs access logs enabled for the site. Add your own login paths to the regex if they differ.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110.004
+- T1110.001
+query: |
+  let Threshold = 30;
+  ImpervaWAFEvents()
+  | where HttpRequestMethod =~ "POST"
+  | where Url matches regex @"(?i)(login|log-in|signin|sign-in|logon|/auth|oauth2?/token|/session|wp-login\.php|xmlrpc\.php)"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Attempts = count(),
+      Blocked = countif(EventResult == "Blocked"), Challenged = countif(EventResult == "Challenged"),
+      StatusCodes = make_set(HttpStatusCode, 10), Urls = make_set(Url, 5), UserAgents = make_set(HttpUserAgent, 5)
+      by SrcIpAddr, SiteName
+  | where Attempts >= Threshold
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

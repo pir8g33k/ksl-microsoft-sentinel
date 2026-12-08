@@ -1,0 +1,50 @@
+id: 5a5093a1-6502-5ba5-be65-9e0d511db6af
+name: Imperva - Blocked request spike from a single source
+description: |
+  Detects a source IP with 200 or more requests blocked by Imperva Cloud WAF within one hour, across any protected site. Usually an automated attack or vulnerability scan; the WAF stopped the requests, but the source is worth blocking upstream and checking against other logs.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+- InitialAccess
+relevantTechniques:
+- T1595
+- T1190
+query: |
+  let Threshold = 200;
+  ImpervaWAFEvents()
+  | where EventResult == "Blocked"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Blocked = count(),
+      Sites = make_set(SiteName, 10), AttackTypes = make_set(EventName, 10), Rules = make_set(RuleName, 10),
+      SampleUrls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), Countries = make_set(SrcGeoCountry, 3)
+      by SrcIpAddr
+  | where Blocked >= Threshold
+  | extend SiteName = tostring(Sites[0])
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

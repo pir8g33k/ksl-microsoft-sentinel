@@ -1,0 +1,174 @@
+id: 7d3e9b14-2c6a-5f81-a4d2-9e0b5c7f3a61
+Function:
+  Title: ImpervaWAFEvents - normalized Imperva Cloud WAF events from every ingestion path
+  Version: '1.0.0'
+  LastUpdated: '2026-12-08'
+Category: Microsoft Sentinel Parser
+FunctionName: ImpervaWAFEvents
+FunctionAlias: ImpervaWAFEvents
+Description: |
+  Normalizes Imperva Cloud WAF (Incapsula) SIEM logs into one schema used by every
+  analytic rule and hunting query in this solution, whichever way the logs are
+  ingested. Tables that do not exist in the workspace are skipped (union isfuzzy).
+
+  Sources
+  A  SentinelImpervaWAFCloudV2Logs  Microsoft's CCF connector (AWS S3 + SQS)
+  B  CommonSecurityLog              Syslog / CEF via AMA (Imperva API pull + logs downloader)
+  C  ImpervaWAFAzure_CL             Azure-only Blob CCF connector (SFTP push to Azure Blob)
+  D  ImpervaWAFPush_CL              Azure-only Push CCF connector (Azure Function worker)
+
+  Output columns
+  TimeGenerated, EventVendor, EventProduct, EventName, EventSeverity, IsAttack,
+  DvcAction, EventResult, RuleName, SrcIpAddr, SrcPortNumber, SrcGeoCountry,
+  SrcGeoCity, XForwardedFor, HttpRequestMethod, Url, UrlQuery, HttpStatusCode,
+  HttpReferrer, NetworkApplicationProtocol, HttpUserAgent, ClientType, ClientApp,
+  SiteName, SiteId, PoP, VisitorId, SourceTable
+
+  Field notes
+  EventName     CEF Name field. "Normal" for clean requests, otherwise the attack
+                type (for example "SQL Injection", "Illegal Resource Access").
+  IsAttack      true when EventName is set and is not "Normal".
+  DvcAction     Imperva act field (REQ_PASSED, REQ_CACHED_FRESH, REQ_BLOCKED_*,
+                REQ_CHALLENGE_*, REQ_BAD_*).
+  EventResult   Blocked, Challenged, Allowed or Unknown, derived from DvcAction.
+  RuleName      cs9 (Rule name) on security events.
+  SrcPortNumber cpt (client port). Imperva's spt is the server port, so on path B
+                SourcePort in CommonSecurityLog is NOT the client port.
+  ClientType    dproc (Browser, Bot, ...). ClientApp: cs6 / clapp (Chrome, curl, ...).
+  SiteName      sourceServiceName (the protected site's hostname).
+  PoP           deviceFacility (Imperva point of presence).
+
+  Path B: AMA maps standard CEF keys to CommonSecurityLog columns and puts the rest
+  into AdditionalExtensions as key=value pairs separated by ';'. Imperva-specific keys
+  (cpt, ccode, cicode, xff, qstr, ref, siteid, cs7 and above) are read from there.
+  Validate against your own data before relying on the detections.
+FunctionQuery: |
+  let CslKv = (ext:string, key:string) {
+      extract(strcat(@"(?:^|;)", key, @"=([^;]*)"), 1, ext)
+  };
+  let CefKv = (ext:string, key:string) {
+      trim(@"\s+", extract(strcat(@"(?:^|\s)", key, @"=(.*?)(?:\s+[A-Za-z0-9_.]+=|$)"), 1, ext))
+  };
+  union isfuzzy=true
+  (
+      SentinelImpervaWAFCloudV2Logs
+      | project TimeGenerated,
+          EventName = coalesce(tostring(column_ifexists("AttackName", "")), tostring(column_ifexists("EventType", ""))),
+          EventSeverity = tostring(column_ifexists("AttackSeverity", "")),
+          DvcAction = tostring(column_ifexists("Act", "")),
+          RuleName = tostring(column_ifexists("RuleName", "")),
+          SrcIpAddr = tostring(column_ifexists("Src", "")),
+          SrcPortNumber = toint(column_ifexists("Cpt", "")),
+          SrcGeoCountry = tostring(column_ifexists("CCode", "")),
+          SrcGeoCity = tostring(column_ifexists("CiCode", "")),
+          XForwardedFor = tostring(column_ifexists("Xff", "")),
+          HttpRequestMethod = tostring(column_ifexists("RequestMethod", "")),
+          Url = tostring(column_ifexists("Request", "")),
+          UrlQuery = tostring(column_ifexists("QStr", "")),
+          HttpStatusCode = toint(column_ifexists("Cn1", "")),
+          HttpReferrer = tostring(column_ifexists("Ref", "")),
+          NetworkApplicationProtocol = tostring(column_ifexists("App", "")),
+          HttpUserAgent = tostring(column_ifexists("RequestClientApplication", "")),
+          ClientType = tostring(column_ifexists("Dproc", "")),
+          ClientApp = tostring(column_ifexists("ClApp", "")),
+          SiteName = tostring(column_ifexists("SourceServiceName", "")),
+          SiteId = tostring(column_ifexists("SiteId", "")),
+          PoP = tostring(column_ifexists("DeviceFacility", "")),
+          VisitorId = tostring(column_ifexists("VID", "")),
+          SourceTable = "SentinelImpervaWAFCloudV2Logs"
+  ),
+  (
+      CommonSecurityLog
+      | where DeviceVendor =~ "Incapsula" or DeviceProduct =~ "SIEMintegration"
+      | extend _ax = AdditionalExtensions
+      | project TimeGenerated,
+          EventName = Activity,
+          EventSeverity = LogSeverity,
+          DvcAction = DeviceAction,
+          RuleName = CslKv(_ax, "cs9"),
+          SrcIpAddr = SourceIP,
+          SrcPortNumber = toint(CslKv(_ax, "cpt")),
+          SrcGeoCountry = CslKv(_ax, "ccode"),
+          SrcGeoCity = CslKv(_ax, "cicode"),
+          XForwardedFor = CslKv(_ax, "xff"),
+          HttpRequestMethod = RequestMethod,
+          Url = RequestURL,
+          UrlQuery = CslKv(_ax, "qstr"),
+          HttpStatusCode = toint(DeviceCustomNumber1),
+          HttpReferrer = CslKv(_ax, "ref"),
+          NetworkApplicationProtocol = ApplicationProtocol,
+          HttpUserAgent = RequestClientApplication,
+          ClientType = coalesce(tostring(column_ifexists("DeviceProcessName", "")), CslKv(_ax, "dproc")),
+          ClientApp = iff(DeviceCustomString6Label =~ "clapp", DeviceCustomString6, CslKv(_ax, "cs6")),
+          SiteName = coalesce(CslKv(_ax, "sourceServiceName"), tostring(column_ifexists("SourceServiceName", ""))),
+          SiteId = CslKv(_ax, "siteid"),
+          PoP = coalesce(CslKv(_ax, "deviceFacility"), tostring(column_ifexists("DeviceFacility", ""))),
+          VisitorId = iff(DeviceCustomString4Label =~ "VID", DeviceCustomString4, CslKv(_ax, "cs4")),
+          SourceTable = "CommonSecurityLog"
+  ),
+  (
+      ImpervaWAFAzure_CL
+      | project TimeGenerated,
+          EventName,
+          EventSeverity = Severity,
+          DvcAction = Action,
+          RuleName = CefKv(Extension, "cs9"),
+          SrcIpAddr = SourceIP,
+          SrcPortNumber = toint(SourcePort),
+          SrcGeoCountry = CountryCode,
+          SrcGeoCity = CefKv(Extension, "cicode"),
+          XForwardedFor,
+          HttpRequestMethod = RequestMethod,
+          Url = RequestURL,
+          UrlQuery = QueryString,
+          HttpStatusCode = toint(HttpStatus),
+          HttpReferrer = CefKv(Extension, "ref"),
+          NetworkApplicationProtocol = Protocol,
+          HttpUserAgent = UserAgent,
+          ClientType,
+          ClientApp = CefKv(Extension, "cs6"),
+          SiteName,
+          SiteId,
+          PoP,
+          VisitorId = CefKv(Extension, "cs4"),
+          SourceTable = "ImpervaWAFAzure_CL"
+  ),
+  (
+      ImpervaWAFPush_CL
+      | project TimeGenerated,
+          EventName,
+          EventSeverity = Severity,
+          DvcAction = Action,
+          RuleName = tostring(Extension.cs9),
+          SrcIpAddr = SourceIP,
+          SrcPortNumber = toint(SourcePort),
+          SrcGeoCountry = CountryCode,
+          SrcGeoCity = tostring(Extension.cicode),
+          XForwardedFor,
+          HttpRequestMethod = RequestMethod,
+          Url = RequestURL,
+          UrlQuery = QueryString,
+          HttpStatusCode = toint(HttpStatus),
+          HttpReferrer = tostring(Extension["ref"]),
+          NetworkApplicationProtocol = Protocol,
+          HttpUserAgent = UserAgent,
+          ClientType,
+          ClientApp = tostring(Extension.cs6),
+          SiteName,
+          SiteId,
+          PoP,
+          VisitorId = tostring(Extension.cs4),
+          SourceTable = "ImpervaWAFPush_CL"
+  )
+  | extend EventVendor = "Imperva", EventProduct = "Cloud WAF",
+      IsAttack = isnotempty(EventName) and EventName !~ "Normal",
+      EventResult = case(
+          DvcAction contains "BLOCK" or DvcAction startswith "REQ_BAD", "Blocked",
+          DvcAction contains "CHALLENGE", "Challenged",
+          isempty(DvcAction), "Unknown",
+          "Allowed")
+  | project TimeGenerated, EventVendor, EventProduct, EventName, EventSeverity, IsAttack,
+      DvcAction, EventResult, RuleName, SrcIpAddr, SrcPortNumber, SrcGeoCountry, SrcGeoCity,
+      XForwardedFor, HttpRequestMethod, Url, UrlQuery, HttpStatusCode, HttpReferrer,
+      NetworkApplicationProtocol, HttpUserAgent, ClientType, ClientApp, SiteName, SiteId,
+      PoP, VisitorId, SourceTable

@@ -1,0 +1,48 @@
+id: 4a712294-97fe-5b25-a372-b22f00a8d1cb
+name: Imperva - Single source probing many protected sites
+description: |
+  Detects one source sending requests to 5 or more protected sites within an hour with more than half of them returning an error or being blocked. Typical of reconnaissance across an organization's whole web estate. Needs access logs enabled.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  let SiteThreshold = 5;
+  ImpervaWAFEvents()
+  | where isnotempty(SiteName)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Sites = dcount(SiteName),
+      SiteList = make_set(SiteName, 20), Requests = count(),
+      Failures = countif(HttpStatusCode >= 400 or EventResult == "Blocked"), UserAgents = make_set(HttpUserAgent, 5)
+      by SrcIpAddr
+  | where Sites >= SiteThreshold and Failures * 1.0 / Requests > 0.5
+  | extend SiteName = tostring(SiteList[0])
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

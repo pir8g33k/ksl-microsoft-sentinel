@@ -1,0 +1,37 @@
+id: ece600b9-4a33-51fb-8f33-bcd55d172a60
+name: Imperva - Top blocked sources
+description: |
+  Top 50 source IPs by blocked requests over 24 hours, with the sites, attack types and countries involved. Candidates for an upstream block list.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- Reconnaissance
+- InitialAccess
+relevantTechniques:
+- T1595
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventResult == "Blocked"
+  | summarize Blocked = count(), Sites = make_set(SiteName, 10), AttackTypes = make_set(EventName, 10),
+      Countries = make_set(SrcGeoCountry, 3), UserAgents = make_set(HttpUserAgent, 3)
+      by SrcIpAddr
+  | top 50 by Blocked desc
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

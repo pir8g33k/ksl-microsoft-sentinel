@@ -11,7 +11,8 @@ import yaml
 
 SOL = Path(sys.argv[1])
 # Optional per-solution settings in <solution>/build.yaml; defaults keep the ESXi build unchanged.
-CFG = {"mainParser": "ESXiEvents", "title": "VMware ESXi for Microsoft Sentinel", "shortName": "ESXi"}
+CFG = {"mainParser": "ESXiEvents", "title": "VMware ESXi for Microsoft Sentinel", "shortName": "ESXi",
+       "groupByEntities": ["Host"]}
 if (SOL / "build.yaml").exists():
     CFG.update(yaml.safe_load((SOL / "build.yaml").read_text(encoding="utf-8")) or {})
 
@@ -122,7 +123,7 @@ def rule_res(r, depends):
                     "reopenClosedIncident": False,
                     "lookbackDuration": "PT5H",
                     "matchingMethod": "Selected",
-                    "groupByEntities": ["Host"],
+                    "groupByEntities": CFG["groupByEntities"],
                     "groupByAlertDetails": [],
                     "groupByCustomDetails": [],
                 },

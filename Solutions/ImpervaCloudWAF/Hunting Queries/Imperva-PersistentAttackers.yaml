@@ -1,0 +1,38 @@
+id: 9d2ec62b-a15a-55a9-813e-c57916f97664
+name: Imperva - Persistent attackers (low and slow)
+description: |
+  Sources that sent attack traffic on 3 or more different days in the last 7 days. Low-volume attackers stay under the spike thresholds of the analytic rules but keep coming back.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- Reconnaissance
+- InitialAccess
+relevantTechniques:
+- T1595
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(7d)
+  | where IsAttack
+  | summarize Days = dcount(bin(TimeGenerated, 1d)), Attacks = count(), Sites = make_set(SiteName, 10),
+      AttackTypes = make_set(EventName, 10), Allowed = countif(EventResult == "Allowed")
+      by SrcIpAddr
+  | where Days >= 3
+  | order by Days desc, Attacks desc
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

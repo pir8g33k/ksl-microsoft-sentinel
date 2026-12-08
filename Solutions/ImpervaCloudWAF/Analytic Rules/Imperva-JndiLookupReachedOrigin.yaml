@@ -1,0 +1,48 @@
+id: e410b31b-b885-5c50-ab91-fa35aa99cb49
+name: Imperva - JNDI lookup string (Log4Shell) reached the origin
+description: |
+  Detects JNDI lookup strings such as ${jndi:ldap://...} in the URL, query string, user agent or referrer of a request that Imperva did not block. Vulnerable Java applications (Log4j CVE-2021-44228 and similar) execute these lookups.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Execution
+relevantTechniques:
+- T1190
+- T1203
+query: |
+  ImpervaWAFEvents()
+  | where EventResult == "Allowed"
+  | extend Payload = tolower(url_decode(strcat(Url, " ", UrlQuery, " ", HttpUserAgent, " ", HttpReferrer)))
+  | where Payload contains "jndi:" or Payload matches regex @"\$\{.{0,40}j.{0,20}n.{0,20}d.{0,20}i.{0,20}:"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Urls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), StatusCodes = make_set(HttpStatusCode, 5)
+      by SrcIpAddr, SiteName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

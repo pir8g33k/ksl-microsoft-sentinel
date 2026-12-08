@@ -1,0 +1,217 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Imperva hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/6be60abe-99f2-5cab-8751-f3e166d6f116')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Attack types by site",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| summarize Total = count(), Blocked = countif(EventResult == \"Blocked\"),\n    Challenged = countif(EventResult == \"Challenged\"), Allowed = countif(EventResult == \"Allowed\"),\n    Sources = dcount(SrcIpAddr), Rules = make_set(RuleName, 10)\n    by SiteName, EventName\n| order by Allowed desc, Total desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Attack classifications per protected site over 7 days, split into blocked, challenged and allowed. A high Allowed count for an attack type points at a policy gap."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/18034241-142d-5542-9272-f62ce1a411b8')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Bot challenge activity",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| summarize Challenged = countif(EventResult == \"Challenged\"), Allowed = countif(EventResult == \"Allowed\"),\n    Blocked = countif(EventResult == \"Blocked\"), Challenges = make_set_if(DvcAction, EventResult == \"Challenged\", 5),\n    Sites = make_set(SiteName, 5), ClientTypes = make_set(ClientType, 3), UserAgents = make_set(HttpUserAgent, 3)\n    by SrcIpAddr\n| where Challenged > 0\n| top 50 by Challenged desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Sources that Imperva challenged (CAPTCHA or JavaScript) over 24 hours, with how many of their requests were later allowed. Many challenges and few allowed requests means automated traffic."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance"
+          },
+          {
+            "name": "techniques",
+            "value": "T1595"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/494a8c72-78f1-5bab-b0b8-61ffaa5ea034')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Log volume and cost by ingestion path",
+        "query": "union isfuzzy=true\n    (SentinelImpervaWAFCloudV2Logs | extend Site = tostring(column_ifexists(\"SourceServiceName\", \"\"))),\n    (CommonSecurityLog | where DeviceVendor =~ \"Incapsula\" | extend Site = \"\"),\n    (ImpervaWAFAzure_CL | extend Site = SiteName),\n    (ImpervaWAFPush_CL | extend Site = SiteName)\n| where TimeGenerated > ago(14d)\n| summarize GB = round(sum(_BilledSize) / 1e9, 3), Events = count() by Day = bin(TimeGenerated, 1d), Table = Type, Site\n| order by Day desc, GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Daily billed volume (GB) per Imperva table over 14 days, and per site for the custom tables. Use it to decide whether access logs belong on a cheaper table plan."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1499"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/05bc53e2-ef21-5e78-8c1a-1df7071e4615')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Most targeted URLs",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| extend Path = tostring(split(Url, \"?\")[0])\n| summarize Attacks = count(), Sources = dcount(SrcIpAddr), AttackTypes = make_set(EventName, 10),\n    Allowed = countif(EventResult == \"Allowed\")\n    by SiteName, Path\n| top 50 by Attacks desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "URLs that drew the most attack traffic over 7 days, with how many distinct sources hit them. Shows which application endpoints attackers focus on."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/5d7d06fa-58ab-5b30-8acc-45401af57f2a')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - New source country for a site",
+        "query": "let Lookback = 14d;\nlet Known = ImpervaWAFEvents()\n    | where TimeGenerated between (ago(Lookback + 1d) .. ago(1d))\n    | where isnotempty(SrcGeoCountry)\n    | distinct SiteName, SrcGeoCountry;\nImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| where EventResult == \"Allowed\" and isnotempty(SrcGeoCountry)\n| join kind=leftanti Known on SiteName, SrcGeoCountry\n| summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 10),\n    Urls = make_set(Url, 10)\n    by SiteName, SrcGeoCountry\n| extend SrcIpAddr = tostring(SourceList[0])",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Countries that sent allowed traffic to a site in the last day but never in the previous 14 days. Useful for sites with a local audience, such as staff portals."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/9d2ec62b-a15a-55a9-813e-c57916f97664')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Persistent attackers (low and slow)",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| summarize Days = dcount(bin(TimeGenerated, 1d)), Attacks = count(), Sites = make_set(SiteName, 10),\n    AttackTypes = make_set(EventName, 10), Allowed = countif(EventResult == \"Allowed\")\n    by SrcIpAddr\n| where Days >= 3\n| order by Days desc, Attacks desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Sources that sent attack traffic on 3 or more different days in the last 7 days. Low-volume attackers stay under the spike thresholds of the analytic rules but keep coming back."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190,T1595"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/98e1e722-0ed1-556d-8a11-ed526aa26376')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Rare user agents",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where isnotempty(HttpUserAgent)\n| summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 3),\n    Sites = make_set(SiteName, 5), Blocked = countif(EventResult == \"Blocked\"), ClientTypes = make_set(ClientType, 3)\n    by HttpUserAgent\n| where Sources <= 3 and Requests >= 20\n| extend SrcIpAddr = tostring(SourceList[0])\n| order by Requests desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "User agents seen from 3 or fewer source IPs over 7 days that made at least 20 requests. Custom scripts, scrapers and attack tools often show up here before they match a known signature."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance"
+          },
+          {
+            "name": "techniques",
+            "value": "T1595"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/ece600b9-4a33-51fb-8f33-bcd55d172a60')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Top blocked sources",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| where EventResult == \"Blocked\"\n| summarize Blocked = count(), Sites = make_set(SiteName, 10), AttackTypes = make_set(EventName, 10),\n    Countries = make_set(SrcGeoCountry, 3), UserAgents = make_set(HttpUserAgent, 3)\n    by SrcIpAddr\n| top 50 by Blocked desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Top 50 source IPs by blocked requests over 24 hours, with the sites, attack types and countries involved. Candidates for an upstream block list."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190,T1595"
+          }
+        ]
+      }
+    }
+  ]
+}

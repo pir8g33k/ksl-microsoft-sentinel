@@ -1,0 +1,156 @@
+{
+  "name": "ImpervaWAFPush",
+  "apiVersion": "2024-09-01",
+  "type": "Microsoft.SecurityInsights/dataConnectorDefinitions",
+  "location": "{{location}}",
+  "kind": "Customizable",
+  "properties": {
+    "connectorUiConfig": {
+      "id": "ImpervaWAFPush",
+      "title": "Imperva Cloud WAF (Push)",
+      "publisher": "ksl-microsoft-sentinel",
+      "descriptionMarkdown": "Receives Imperva Cloud WAF (Incapsula) SIEM logs pushed by a small Azure Function that pulls them from Imperva's log repository (Imperva API delivery method), decodes and parses the CEF, and sends JSON through the Logs Ingestion API. Azure-only: no AWS account and no VM. Replaces the deprecated *Imperva Cloud WAF (using Azure Functions)* connector, which used the retired HTTP Data Collector API. Query with the **ImpervaWAFEvents** parser.",
+      "graphQueriesTableName": "ImpervaWAFPush_CL",
+      "graphQueries": [
+        {
+          "metricName": "Total events received",
+          "legend": "Imperva Cloud WAF (Push)",
+          "baseQuery": "{{graphQueriesTableName}}"
+        }
+      ],
+      "sampleQueries": [
+        {
+          "description": "Events by site and action (last 24 hours)",
+          "query": "ImpervaWAFPush_CL\n| where TimeGenerated > ago(24h)\n| summarize count() by SiteName, Action"
+        },
+        {
+          "description": "Attacks that were not blocked",
+          "query": "ImpervaWAFEvents()\n| where IsAttack and EventResult == \"Allowed\""
+        }
+      ],
+      "dataTypes": [
+        {
+          "name": "{{graphQueriesTableName}}",
+          "lastDataReceivedQuery": "{{graphQueriesTableName}}\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+        }
+      ],
+      "connectivityCriteria": [
+        {
+          "type": "IsConnectedQuery",
+          "value": [
+            "{{graphQueriesTableName}}\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(30m)"
+          ]
+        }
+      ],
+      "availability": {
+        "isPreview": true
+      },
+      "permissions": {
+        "resourceProvider": [
+          {
+            "provider": "Microsoft.OperationalInsights/workspaces",
+            "permissionsDisplayText": "Read and write permissions are required.",
+            "providerDisplayName": "Workspace",
+            "scope": "Workspace",
+            "requiredPermissions": {
+              "read": true,
+              "write": true,
+              "delete": true
+            }
+          }
+        ],
+        "customs": [
+          {
+            "name": "Microsoft Entra",
+            "description": "Permission to create an app registration (Application Developer or higher). The tenant must allow app secrets."
+          },
+          {
+            "name": "Microsoft Azure",
+            "description": "Permission to assign the Monitoring Metrics Publisher role on the data collection rule (Owner or User Access Administrator)."
+          }
+        ]
+      },
+      "instructionSteps": [
+        {
+          "title": "1. Deploy the connector resources",
+          "description": "Creates the ImpervaWAFPush_CL table, a data collection endpoint and rule, an Entra app registration with a secret, and its Monitoring Metrics Publisher role on the rule. Use the Azure portal: deploying from the Defender portal can fail during preview.",
+          "instructions": [
+            {
+              "type": "DeployPushConnectorButton",
+              "parameters": {
+                "label": "Deploy Imperva push connector resources",
+                "applicationDisplayName": "Imperva Cloud WAF Push Connector Application"
+              }
+            }
+          ]
+        },
+        {
+          "title": "2. Copy these values into the Imperva worker Function",
+          "description": "Store the secret in Key Vault right away: it is shown only once. FunctionApp/deploy-function.sh in the solution takes these values as environment variables.",
+          "instructions": [
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Tenant ID (Directory ID)",
+                "fillWith": [
+                  "TenantId"
+                ]
+              }
+            },
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Entra App Registration Application ID",
+                "fillWith": [
+                  "ApplicationId"
+                ],
+                "placeholder": "Deploy push connector to get the App Registration Application ID"
+              }
+            },
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Entra App Registration Secret",
+                "fillWith": [
+                  "ApplicationSecret"
+                ],
+                "placeholder": "Deploy push connector to get the App Registration Secret"
+              }
+            },
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Data Collection Endpoint Uri",
+                "fillWith": [
+                  "DataCollectionEndpoint"
+                ],
+                "placeholder": "Deploy push connector to get the Data Collection Endpoint Uri"
+              }
+            },
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Data Collection Rule Immutable ID",
+                "fillWith": [
+                  "DataCollectionRuleId"
+                ],
+                "placeholder": "Deploy push connector to get the Data Collection Rule Immutable ID"
+              }
+            },
+            {
+              "type": "CopyableLabel",
+              "parameters": {
+                "label": "Stream Name",
+                "value": "Custom-ImpervaWAFPush"
+              }
+            }
+          ]
+        },
+        {
+          "title": "3. Configure Imperva and deploy the worker",
+          "description": "Imperva console: **Account Management > SIEM Logs > Log Configuration > Add connection**, delivery method **Imperva API**, generate API keys, add log type **Cloud WAF**, format **CEF**. Compression can stay on; encryption is supported with your private key. Then run FunctionApp/deploy-function.sh."
+        }
+      ]
+    }
+  }
+}

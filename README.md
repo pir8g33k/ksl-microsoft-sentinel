@@ -22,7 +22,8 @@ Solutions/<Name>/
 ├── Analytic Rules/      scheduled rules (YAML, Azure-Sentinel format)
 ├── Hunting Queries/     hunting queries (YAML)
 ├── DCR/                 data collection rule ARM templates
-├── Forwarder/           log forwarder configuration
+├── Forwarder/           log forwarder or collector configuration
+├── AzureBlob/, FunctionApp/  serverless collection (where a solution offers it)
 ├── Package/             ARM templates generated from the YAML, ready to deploy
 ├── Watchlists/          watchlist templates
 └── docs/                deployment, detections, troubleshooting
