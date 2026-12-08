@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "DCR that collects Windows Security channel events with custom XPath filters and sends them to the SecurityEvent table of the Microsoft Sentinel workspace. Same result as the 'Windows Security Events via AMA' connector with the Custom option."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-sentinel-winsec-xpath"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Use the same region as the Log Analytics workspace." }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the Log Analytics workspace that has Microsoft Sentinel enabled." }
+    },
+    "xPathQueries": {
+      "type": "array",
+      "defaultValue": [
+        "Security!*[System[(EventID=4624 or EventID=4625 or EventID=4634 or EventID=4648)]]",
+        "Security!*[System[(EventID=4740)]]",
+        "Security!*[System[(EventID=4720 or EventID=4722 or EventID=4725 or EventID=4726 or EventID=4738)]]",
+        "Security!*[System[(EventID=4723 or EventID=4724)]]",
+        "Security!*[System[(EventID=4728 or EventID=4732 or EventID=4756)]]",
+        "Security!*[System[(EventID=4688)]]",
+        "Security!*[System[(EventID=4697 or EventID=4698)]]",
+        "Security!*[System[(EventID=1102)]]"
+      ],
+      "metadata": { "description": "One XPath query per entry, in the form Security!<XPath filter>. Test each one with Get-WinEvent -FilterXPath first." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Windows",
+      "properties": {
+        "dataSources": {
+          "windowsEventLogs": [
+            {
+              "name": "securityEventsXPath",
+              "streams": [ "Microsoft-SecurityEvent" ],
+              "xPathQueries": "[parameters('xPathQueries')]"
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Microsoft-SecurityEvent" ],
+            "destinations": [ "sentinelWorkspace" ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}
