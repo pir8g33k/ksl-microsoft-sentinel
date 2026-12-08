@@ -1,0 +1,37 @@
+id: 98e1e722-0ed1-556d-8a11-ed526aa26376
+name: Imperva - Rare user agents
+description: |
+  User agents seen from 3 or fewer source IPs over 7 days that made at least 20 requests. Custom scripts, scrapers and attack tools often show up here before they match a known signature.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(7d)
+  | where isnotempty(HttpUserAgent)
+  | summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 3),
+      Sites = make_set(SiteName, 5), Blocked = countif(EventResult == "Blocked"), ClientTypes = make_set(ClientType, 3)
+      by HttpUserAgent
+  | where Sources <= 3 and Requests >= 20
+  | extend SrcIpAddr = tostring(SourceList[0])
+  | order by Requests desc
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

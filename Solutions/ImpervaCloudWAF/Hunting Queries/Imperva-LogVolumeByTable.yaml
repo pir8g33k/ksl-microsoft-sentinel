@@ -1,0 +1,31 @@
+id: 494a8c72-78f1-5bab-b0b8-61ffaa5ea034
+name: Imperva - Log volume and cost by ingestion path
+description: |
+  Daily billed volume (GB) per Imperva table over 14 days, and per site for the custom tables. Use it to decide whether access logs belong on a cheaper table plan.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: |
+  union isfuzzy=true
+      (SentinelImpervaWAFCloudV2Logs | extend Site = tostring(column_ifexists("SourceServiceName", ""))),
+      (CommonSecurityLog | where DeviceVendor =~ "Incapsula" | extend Site = ""),
+      (ImpervaWAFAzure_CL | extend Site = SiteName),
+      (ImpervaWAFPush_CL | extend Site = SiteName)
+  | where TimeGenerated > ago(14d)
+  | summarize GB = round(sum(_BilledSize) / 1e9, 3), Events = count() by Day = bin(TimeGenerated, 1d), Table = Type, Site
+  | order by Day desc, GB desc
+version: 1.0.0

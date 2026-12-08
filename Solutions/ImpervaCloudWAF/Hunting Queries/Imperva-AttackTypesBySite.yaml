@@ -1,0 +1,31 @@
+id: 6be60abe-99f2-5cab-8751-f3e166d6f116
+name: Imperva - Attack types by site
+description: |
+  Attack classifications per protected site over 7 days, split into blocked, challenged and allowed. A high Allowed count for an attack type points at a policy gap.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(7d)
+  | where IsAttack
+  | summarize Total = count(), Blocked = countif(EventResult == "Blocked"),
+      Challenged = countif(EventResult == "Challenged"), Allowed = countif(EventResult == "Allowed"),
+      Sources = dcount(SrcIpAddr), Rules = make_set(RuleName, 10)
+      by SiteName, EventName
+  | order by Allowed desc, Total desc
+version: 1.0.0

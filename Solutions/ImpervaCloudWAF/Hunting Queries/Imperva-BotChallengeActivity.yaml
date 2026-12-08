@@ -1,0 +1,36 @@
+id: 18034241-142d-5542-9272-f62ce1a411b8
+name: Imperva - Bot challenge activity
+description: |
+  Sources that Imperva challenged (CAPTCHA or JavaScript) over 24 hours, with how many of their requests were later allowed. Many challenges and few allowed requests means automated traffic.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(1d)
+  | summarize Challenged = countif(EventResult == "Challenged"), Allowed = countif(EventResult == "Allowed"),
+      Blocked = countif(EventResult == "Blocked"), Challenges = make_set_if(DvcAction, EventResult == "Challenged", 5),
+      Sites = make_set(SiteName, 5), ClientTypes = make_set(ClientType, 3), UserAgents = make_set(HttpUserAgent, 3)
+      by SrcIpAddr
+  | where Challenged > 0
+  | top 50 by Challenged desc
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
