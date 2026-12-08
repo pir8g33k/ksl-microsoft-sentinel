@@ -1,0 +1,121 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Data collection rule (CEF via AMA) for Imperva Cloud WAF events replayed to syslog by incapsula-logs-downloader on the collector (Path B). Sends CEF messages from the daemon facility to the CommonSecurityLog table of a Microsoft Sentinel workspace."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-cef-imperva",
+      "metadata": {
+        "description": "Name of the data collection rule."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Region. Must match the Log Analytics workspace region."
+      }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": {
+        "description": "Resource ID of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "facilityNames": {
+      "type": "array",
+      "defaultValue": [
+        "daemon"
+      ],
+      "metadata": {
+        "description": "Syslog facility the collector receives Imperva events on. incapsula-logs-downloader always sends daemon.info (PRI <30>). Do not include a facility that a Syslog via AMA DCR on the same machine already collects, or events are stored twice."
+      }
+    },
+    "minimumLogLevel": {
+      "type": "string",
+      "defaultValue": "Info",
+      "allowedValues": [
+        "Debug",
+        "Info",
+        "Notice",
+        "Warning",
+        "Error",
+        "Critical",
+        "Alert",
+        "Emergency"
+      ],
+      "metadata": {
+        "description": "Lowest severity to collect. The downloader sends every event at Info."
+      }
+    }
+  },
+  "variables": {
+    "allLevels": [
+      "Debug",
+      "Info",
+      "Notice",
+      "Warning",
+      "Error",
+      "Critical",
+      "Alert",
+      "Emergency"
+    ],
+    "startIndex": "[indexOf(variables('allLevels'), parameters('minimumLogLevel'))]",
+    "logLevels": "[skip(variables('allLevels'), variables('startIndex'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Linux",
+      "tags": {
+        "solution": "ImpervaCloudWAF",
+        "source": "ksl-microsoft-sentinel"
+      },
+      "properties": {
+        "description": "Imperva Cloud WAF CEF via AMA collector",
+        "dataSources": {
+          "syslog": [
+            {
+              "name": "impervaCef",
+              "streams": [
+                "Microsoft-CommonSecurityLog"
+              ],
+              "facilityNames": "[parameters('facilityNames')]",
+              "logLevels": "[variables('logLevels')]"
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [
+              "Microsoft-CommonSecurityLog"
+            ],
+            "destinations": [
+              "sentinelWorkspace"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}
