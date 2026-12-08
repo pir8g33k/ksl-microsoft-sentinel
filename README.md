@@ -10,6 +10,7 @@ Each solution is self-contained and follows the folder layout of the official [A
 | --- | --- | --- | --- |
 | [VMware ESXi](Solutions/VMwareESXi) | Syslog via AMA | Parser, 15 analytic rules, 8 hunting queries, DCR templates, forwarder and ESXi scripts | [Deployment guide](Solutions/VMwareESXi/docs/DEPLOYMENT.md) |
 | [Fortinet FortiGate](Solutions/FortinetFortiGate) | CEF via AMA | Parser, 11 analytic rules, 7 hunting queries, CEF DCR templates, forwarder with local archive, FortiGate CLI baseline | [Deployment guide](Solutions/FortinetFortiGate/docs/DEPLOYMENT.md) |
+| [Imperva Cloud WAF](Solutions/ImpervaCloudWAF) | CEF via AMA, Azure Blob CCF or push CCF (no AWS needed) | Parser over 4 ingestion paths, 12 analytic rules, 8 hunting queries, collector installer, CEF DCR, Blob CCF ARM template, push connector and Azure Function worker | [Deployment guide](Solutions/ImpervaCloudWAF/docs/DEPLOYMENT.md) |
 
 ## Layout of a solution
 
@@ -21,7 +22,8 @@ Solutions/<Name>/
 ├── Analytic Rules/      scheduled rules (YAML, Azure-Sentinel format)
 ├── Hunting Queries/     hunting queries (YAML)
 ├── DCR/                 data collection rule ARM templates
-├── Forwarder/           log forwarder configuration
+├── Forwarder/           log forwarder or collector configuration
+├── AzureBlob/, FunctionApp/  serverless collection (where a solution offers it)
 ├── Package/             ARM templates generated from the YAML, ready to deploy
 ├── Watchlists/          watchlist templates
 └── docs/                deployment, detections, troubleshooting
