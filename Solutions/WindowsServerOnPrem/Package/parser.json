@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "OnPremWindowsEvents parser (KQL function) used by the rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/OnPremWindowsEvents')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "OnPremWindowsEvents - Security events from on-premises Windows Servers (Azure Arc)",
+        "query": "SecurityEvent\n| where IncludeAzureVMs or _ResourceId has \"/providers/microsoft.hybridcompute/machines/\"\n| extend EventType = case(\n    EventID == 4624, \"LogonSuccess\",\n    EventID == 4625, \"LogonFailure\",\n    EventID == 4648, \"ExplicitCredentialLogon\",\n    EventID == 4672, \"SpecialPrivilegesAssigned\",\n    EventID == 4688, \"ProcessCreated\",\n    EventID == 4697, \"ServiceInstalled\",\n    EventID == 4698, \"ScheduledTaskCreated\",\n    EventID == 4719, \"AuditPolicyChanged\",\n    EventID == 4720, \"UserCreated\",\n    EventID == 4722, \"UserEnabled\",\n    EventID == 4724, \"PasswordReset\",\n    EventID == 4725, \"UserDisabled\",\n    EventID == 4726, \"UserDeleted\",\n    EventID == 4738, \"UserChanged\",\n    EventID in (4728, 4732, 4756), \"PrivilegedGroupMemberAdded\",\n    EventID == 4740, \"AccountLockedOut\",\n    EventID == 1102, \"SecurityLogCleared\",\n    \"Other\")\n| extend LogonTypeName = case(\n    LogonType == 2, \"Interactive\",\n    LogonType == 3, \"Network\",\n    LogonType == 4, \"Batch\",\n    LogonType == 5, \"Service\",\n    LogonType == 7, \"Unlock\",\n    LogonType == 8, \"NetworkCleartext\",\n    LogonType == 9, \"NewCredentials\",\n    LogonType == 10, \"RemoteInteractive\",\n    LogonType == 11, \"CachedInteractive\",\n    \"\")\n| project TimeGenerated, Computer, ArcResourceId = _ResourceId, EventID, EventType, Activity,\n    SubjectAccount = Account, SubjectUserName, TargetAccount, TargetUserName, MemberName,\n    LogonType, LogonTypeName, IpAddress, WorkstationName, TargetServerName,\n    NewProcessName, CommandLine, ParentProcessName, ServiceName, ServiceFileName,\n    SubcategoryGuid, AuditPolicyChanges, Status, SubStatus\n",
+        "functionAlias": "OnPremWindowsEvents",
+        "version": 2,
+        "functionParameters": "IncludeAzureVMs:bool = false"
+      }
+    }
+  ]
+}
