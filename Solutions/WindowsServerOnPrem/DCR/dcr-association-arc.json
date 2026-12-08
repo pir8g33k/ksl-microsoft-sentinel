@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Installs the Azure Monitor Agent extension on one Azure Arc-enabled Windows server and associates it with one or more DCRs. Deploy into the resource group that holds the Arc machine."
+  },
+  "parameters": {
+    "machineName": {
+      "type": "string",
+      "metadata": { "description": "Name of the Azure Arc machine (as shown under Azure Arc > Machines)." }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Region of the Arc machine resource." }
+    },
+    "dataCollectionRuleIds": {
+      "type": "array",
+      "metadata": { "description": "Resource IDs of the DCRs to associate, for example the outputs of dcr-windows-security-onprem.json and dcr-windows-system-application.json." }
+    },
+    "installAgent": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": { "description": "Set false when AMA is already installed (for example by Azure Policy)." }
+    }
+  },
+  "resources": [
+    {
+      "condition": "[parameters('installAgent')]",
+      "type": "Microsoft.HybridCompute/machines/extensions",
+      "apiVersion": "2022-12-27",
+      "name": "[concat(parameters('machineName'), '/AzureMonitorWindowsAgent')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "publisher": "Microsoft.Azure.Monitor",
+        "type": "AzureMonitorWindowsAgent",
+        "autoUpgradeMinorVersion": true,
+        "enableAutomaticUpgrade": true
+      }
+    },
+    {
+      "copy": { "name": "dcrAssociations", "count": "[length(parameters('dataCollectionRuleIds'))]" },
+      "type": "Microsoft.Insights/dataCollectionRuleAssociations",
+      "apiVersion": "2022-06-01",
+      "name": "[concat('dcra-', last(split(parameters('dataCollectionRuleIds')[copyIndex()], '/')))]",
+      "scope": "[format('Microsoft.HybridCompute/machines/{0}', parameters('machineName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.HybridCompute/machines/extensions', parameters('machineName'), 'AzureMonitorWindowsAgent')]"
+      ],
+      "properties": {
+        "dataCollectionRuleId": "[parameters('dataCollectionRuleIds')[copyIndex()]]"
+      }
+    }
+  ]
+}
