@@ -1,0 +1,42 @@
+id: 008a04d5-9703-47df-8e87-8d7d2b2a50dd
+name: Windows - RDP brute force (multiple failed logon type 10)
+description: |
+  Detects 10 or more failed RDP logons (event 4625, logon type 10) against one Windows server from one source IP within 15 minutes. Needs the 4625 XPath query from DCR/dcr-windows-security-xpath.json.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  let Threshold = 10;
+  SecurityEvent
+  | where EventID == 4625 and LogonType == 10
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), FailedAttempts = count(),
+      TargetAccounts = make_set(TargetAccount, 10)
+      by Computer, IpAddress
+  | where FailedAttempts >= Threshold
+  | extend TargetAccount = tostring(TargetAccounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetAccount
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+version: 1.0.0
+kind: Scheduled

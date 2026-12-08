@@ -1,0 +1,43 @@
+id: ac4b6c78-9abf-4047-af37-4a6466b439f9
+name: Windows - Member added to a privileged group
+description: |
+  Detects a member being added to a privileged local or domain security group (events 4728, 4732, 4756), such as Administrators, Domain Admins or Enterprise Admins. Edit PrivilegedGroups to match your environment.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098
+query: |
+  let PrivilegedGroups = dynamic(["Administrators", "Domain Admins", "Enterprise Admins", "Schema Admins",
+      "Account Operators", "Backup Operators", "Server Operators", "Remote Desktop Users"]);
+  SecurityEvent
+  | where EventID in (4728, 4732, 4756)
+  | extend GroupName = tostring(split(TargetAccount, "\\")[-1])
+  | where GroupName in~ (PrivilegedGroups)
+  | project TimeGenerated, Computer, Activity, GroupName, TargetAccount, MemberName, MemberSid,
+      SubjectAccount = tostring(SubjectAccount)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: SubjectAccount
+- entityType: Account
+  fieldMappings:
+  - identifier: Sid
+    columnName: MemberSid
+version: 1.0.0
+kind: Scheduled
