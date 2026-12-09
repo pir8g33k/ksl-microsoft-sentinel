@@ -1,0 +1,4 @@
+# Settings for tools/build_package.py
+mainParser: OnPremLinuxSyslog
+title: On-Prem Linux Server (Azure Arc + AMA) for Microsoft Sentinel
+shortName: LinuxServerOnPrem
