@@ -1,0 +1,31 @@
+id: c5ec015a-2047-49e8-bf98-55eccb120c7a
+name: "AD DC - Kerberos failures by result code"
+description: |
+  Kerberos pre-auth failures (4771) and TGT failures (4768) over 24 hours by result code: 0x18 bad password, 0x12 account disabled or locked, 0x17 password expired, 0x25 clock skew, 0x6 unknown user. A spike of 0x6 from one source is user enumeration.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- CredentialAccess
+- Discovery
+relevantTechniques:
+- T1110
+- T1087.002
+query: |
+  ADSecurityEvents
+  | where TimeGenerated > ago(1d)
+  | where EventType in ("KerberosPreAuthFailed", "KerberosTGTRequest") and ResultCode != "0x0"
+  | extend Reason = case(ResultCode == "0x18", "Bad password", ResultCode == "0x12", "Disabled, locked or restricted",
+      ResultCode == "0x17", "Password expired", ResultCode == "0x25", "Clock skew", ResultCode == "0x6", "Unknown user",
+      ResultCode == "0x24", "Invalid PKINIT certificate", "Other")
+  | summarize Failures = count(), Accounts = dcount(TargetUserName), Sources = dcount(ClientAddress),
+      TopSources = make_set(ClientAddress, 10), DCs = make_set(Computer, 5) by ResultCode, Reason
+  | extend Computer = tostring(DCs[0])
+  | order by Failures desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

@@ -1,0 +1,25 @@
+id: fbc06b5c-2cc8-4e2f-a8b0-a15ca8d94695
+name: "AD DC - Accounts authenticating without Kerberos pre-authentication"
+description: |
+  Accounts that received a TGT without pre-authentication in 30 days. Each one has 'Do not require Kerberos preauthentication' set and is exposed to AS-REP roasting. Confirm with Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true'.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.004
+query: |
+  ADSecurityEvents
+  | where TimeGenerated > ago(30d)
+  | where EventType == "KerberosTGTRequest" and PreAuthType == "0"
+  | summarize Requests = count(), Sources = make_set(ClientAddress, 10), LastSeen = max(TimeGenerated),
+      DCs = make_set(Computer, 5) by TargetUserName, TargetDomainName
+  | extend Computer = tostring(DCs[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

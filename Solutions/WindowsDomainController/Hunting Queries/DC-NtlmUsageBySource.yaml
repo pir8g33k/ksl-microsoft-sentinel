@@ -1,0 +1,26 @@
+id: 345d5355-f5d7-4330-9b6a-a3f1b631b864
+name: "AD DC - NTLM authentication failures by source workstation"
+description: |
+  NTLM validation failures (4776) by source workstation and account over 7 days. Use it to find legacy applications still using NTLM and sources guessing passwords over NTLM. Collect successful 4776 too if you are planning to restrict NTLM.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  ADSecurityEvents
+  | where TimeGenerated > ago(7d)
+  | where EventType == "NtlmValidation" and ResultCode != "0x0"
+  | summarize Failures = count(), Accounts = dcount(TargetUserName), SampleAccounts = make_set(TargetUserName, 10),
+      Codes = make_set(ResultCode, 5), DCs = make_set(Computer, 5) by NtlmWorkstation
+  | extend Computer = tostring(DCs[0])
+  | order by Failures desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
