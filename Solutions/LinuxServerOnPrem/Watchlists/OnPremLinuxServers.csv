@@ -1,0 +1,4 @@
+HostName,Site,Role,Criticality,Owner
+lnx-web01,HK-DC1,Web Server,Medium,Applications
+lnx-db01,HK-DC1,Database Server,High,Infrastructure
+lnx-jump01,HK-DC2,SSH Bastion,High,Infrastructure
