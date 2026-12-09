@@ -1,0 +1,28 @@
+id: 8315208d-7a61-4cb0-9dac-a932db2d6064
+name: Linux On-Prem - Arc and AMA health by server
+description: |
+  Lists every non-Azure Linux server reporting through the Azure Monitor Agent with its last heartbeat, agent version and how long it has been silent. Run it first when validating a deployment.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+  - Heartbeat
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  Heartbeat
+  | where TimeGenerated > ago(1d)
+  | where ResourceProvider =~ "Microsoft.HybridCompute" or ComputerEnvironment == "Non-Azure"
+  | where OSType == "Linux"
+  | summarize LastHeartbeat = max(TimeGenerated), Category = take_any(Category), Version = take_any(Version),
+      OSName = take_any(OSName), ResourceId = take_any(_ResourceId) by Computer
+  | extend MinutesSilent = datetime_diff("minute", now(), LastHeartbeat)
+  | order by MinutesSilent desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

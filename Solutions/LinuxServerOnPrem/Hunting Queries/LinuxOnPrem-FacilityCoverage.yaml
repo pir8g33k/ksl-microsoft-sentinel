@@ -1,0 +1,26 @@
+id: f31b746f-c0fb-4ab0-92a9-ab8fad5e0ae1
+name: Linux On-Prem - Syslog freshness and facility coverage per server
+description: |
+  Shows, per server, when Syslog last arrived and which facilities and severities it sent in the last 24 hours. A server missing auth or authpriv has a DCR or rsyslog gap and is blind to the SSH and sudo rules.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(1d)
+  | summarize LastEvent = max(TimeGenerated), Events = count(), Facilities = make_set(Facility),
+      Severities = make_set(SeverityLevel) by Computer
+  | extend MissingAuth = not(set_has_element(Facilities, "authpriv") or set_has_element(Facilities, "auth"))
+  | extend MinutesSinceLast = datetime_diff("minute", now(), LastEvent)
+  | order by MissingAuth desc, MinutesSinceLast desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

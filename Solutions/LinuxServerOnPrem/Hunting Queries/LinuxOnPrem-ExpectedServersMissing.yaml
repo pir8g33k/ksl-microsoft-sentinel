@@ -1,0 +1,28 @@
+id: d0edb616-2cdb-4958-b699-886c6ec467d5
+name: Linux On-Prem - Servers in the inventory watchlist that never reported
+description: |
+  Lists servers in the OnPremLinuxServers watchlist with no Heartbeat in 24 hours: not onboarded to Arc yet, AMA missing, or offline. Needs the watchlist in Watchlists/.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+  - Heartbeat
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  let Reporting = Heartbeat
+      | where TimeGenerated > ago(1d)
+      | summarize LastHeartbeat = max(TimeGenerated) by Computer = tolower(Computer);
+  _GetWatchlist("OnPremLinuxServers")
+  | extend HostName = tolower(tostring(HostName))
+  | join kind=leftouter Reporting on $left.HostName == $right.Computer
+  | where isnull(LastHeartbeat)
+  | project Computer = HostName, Site = tostring(Site), Role = tostring(Role), Criticality = tostring(Criticality)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
