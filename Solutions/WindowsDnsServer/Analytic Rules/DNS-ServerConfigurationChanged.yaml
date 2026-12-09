@@ -1,0 +1,32 @@
+id: 84e8d4e4-7992-4d14-892f-8f82b1759063
+name: "Windows DNS - Forwarder, root hints, server setting or DNS policy changed"
+description: |
+  Detects DNS server configuration changes that alter what every client resolves: forwarder reset (537), root hints (540, 556), server settings (541), listen addresses (557), delegation added (573) and DNS policies created or deleted (577-582). Suppress during approved change windows.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: KslWindowsDnsServerArcAma
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- CommandAndControl
+relevantTechniques:
+- T1562
+- T1584.002
+query: |
+  WindowsDnsEvents
+  | where Kind == "Audit"
+  | where EventID in (537, 540, 541, 556, 557, 573, 577, 578, 579, 580, 581, 582)
+  | project TimeGenerated, DnsServer, EventID, Description
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,35 @@
+id: 4108c82c-95c2-4ebd-a4cd-af9d3c493b46
+name: "Windows DNS - Domains resolved for the first time in 14 days"
+description: |
+  Parent domains resolved successfully in the last 24 hours that no client resolved in the previous 14 days, with the clients that asked. Newly seen domains are a strong lead for phishing and C2 when only one or two clients query them.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- CommandAndControl
+- InitialAccess
+relevantTechniques:
+- T1071.004
+- T1566.002
+query: |
+  let Baseline = WindowsDnsEvents
+      | where TimeGenerated between (ago(15d) .. ago(1d)) and Kind == "Query" and ResultCode == "NOERROR"
+      | distinct ParentDomain;
+  WindowsDnsEvents
+  | where TimeGenerated > ago(1d) and Kind == "Query" and ResultCode == "NOERROR"
+  | join kind=leftanti Baseline on ParentDomain
+  | summarize Queries = count(), Clients = dcount(SrcIpAddr), SampleClients = make_set(SrcIpAddr, 5),
+      Names = make_set(QueryName, 5), FirstSeen = min(TimeGenerated), DnsServer = take_any(DnsServer) by ParentDomain
+  | where Clients <= 3
+  | order by FirstSeen desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: ParentDomain
+version: 1.0.0

@@ -1,0 +1,32 @@
+id: be40a36f-3a28-4324-bec0-2ef04121b604
+name: "Windows DNS - Unusually long query names"
+description: |
+  Queries in 24 hours with names longer than 100 characters or a single label longer than 50 characters. Encoded payloads produce long names even when the volume is too low for the tunneling rule.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1071.004
+- T1132
+query: |
+  WindowsDnsEvents
+  | where TimeGenerated > ago(1d) and Kind == "Query"
+  | mv-apply Label = split(QueryName, ".") to typeof(string) on (summarize LongestLabel = max(strlen(Label)))
+  | where strlen(QueryName) > 100 or LongestLabel > 50
+  | summarize Queries = count(), Samples = make_set(QueryName, 5), FirstSeen = min(TimeGenerated)
+      by DnsServer, SrcIpAddr, ParentDomain
+  | order by Queries desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

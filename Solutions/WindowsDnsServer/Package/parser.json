@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsDnsEvents parser (KQL function) used by the rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/WindowsDnsEvents')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "WindowsDnsEvents - Windows DNS server queries and audit changes",
+        "query": "let Queries = ASimDnsActivityLogs\n    | extend DnsServer = coalesce(tostring(column_ifexists(\"DvcHostname\", \"\")),\n                                  tostring(split(_ResourceId, \"/\")[-1]),\n                                  tostring(column_ifexists(\"DvcIpAddr\", \"\")))\n    | extend QueryName = tolower(trim_end(@\"\\.\", DnsQuery))\n    | extend Labels = split(QueryName, \".\")\n    | extend ParentDomain = iff(array_length(Labels) >= 2, strcat(tostring(Labels[-2]), \".\", tostring(Labels[-1])), QueryName)\n    | extend Subdomain = iff(strlen(QueryName) > strlen(ParentDomain), substring(QueryName, 0, strlen(QueryName) - strlen(ParentDomain) - 1), \"\")\n    | project TimeGenerated, Kind = \"Query\", DnsServer, EventID = toint(EventOriginalType),\n        SrcIpAddr, QueryName, ParentDomain, Subdomain, QueryTypeName = DnsQueryTypeName,\n        ResultCode = EventResultDetails, DnsResponse = tostring(column_ifexists(\"DnsResponseName\", \"\")),\n        Description = \"\", RecordType = \"\", RecordName = \"\", Zone = \"\", UpdateSource = \"\";\nlet Audit = Event\n    | where EventLog == \"Microsoft-Windows-DNSServer/Audit\"\n    | project TimeGenerated, Kind = \"Audit\", DnsServer = Computer, EventID,\n        SrcIpAddr = \"\", QueryName = \"\", ParentDomain = \"\", Subdomain = \"\", QueryTypeName = \"\",\n        ResultCode = \"\", DnsResponse = \"\", Description = RenderedDescription,\n        RecordType = extract(@\"type (\\w+),\", 1, RenderedDescription),\n        RecordName = tolower(extract(@\"name ([^,]+),\", 1, RenderedDescription)),\n        Zone = tolower(extract(@\"zone ([^\\s]+?)\\.?(\\s|$)\", 1, RenderedDescription)),\n        UpdateSource = extract(@\"IP Address ([0-9a-fA-F\\.:]+)\", 1, RenderedDescription);\nunion Queries, Audit\n",
+        "functionAlias": "WindowsDnsEvents",
+        "version": 2
+      }
+    }
+  ]
+}

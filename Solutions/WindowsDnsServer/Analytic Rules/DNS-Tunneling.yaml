@@ -1,0 +1,47 @@
+id: 5f35374f-4d04-48ad-b5fc-358c86c05d20
+name: "Windows DNS - DNS tunneling: many long, unique subdomains under one domain"
+description: |
+  Detects one client sending 100 or more unique subdomains with an average length of 30 or more characters under the same parent domain within an hour. DNS tunneling tools (iodine, dnscat2, DNS-based C2) encode data into subdomain labels, often with TXT or NULL queries. Add CDNs and security vendors that use long hashed labels to AllowedDomains.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1071.004
+- T1048.003
+query: |
+  let UniqueSubdomainThreshold = 100;
+  let AvgLengthThreshold = 30;
+  let AllowedDomains = dynamic(["in-addr.arpa", "ip6.arpa"]);
+  WindowsDnsEvents
+  | where Kind == "Query" and isnotempty(Subdomain)
+  | where ParentDomain !in (AllowedDomains)
+  | summarize UniqueSubdomains = dcount(Subdomain), AvgLength = avg(strlen(Subdomain)),
+      QueryTypes = make_set(QueryTypeName, 10), Samples = make_set(QueryName, 5),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by DnsServer, SrcIpAddr, ParentDomain
+  | where UniqueSubdomains >= UniqueSubdomainThreshold and AvgLength >= AvgLengthThreshold
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: ParentDomain
+version: 1.0.0
+kind: Scheduled

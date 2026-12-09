@@ -1,0 +1,51 @@
+id: f3677dcf-ebe0-4787-8a01-629c894d89d8
+name: "Windows DNS - Query for a domain in threat intelligence"
+description: |
+  Detects DNS queries whose name or parent domain matches an active domain indicator in Microsoft Sentinel threat intelligence (ThreatIntelIndicators). For workspaces on the legacy ThreatIntelligenceIndicator table, see docs/DETECTIONS.md.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- InitialAccess
+relevantTechniques:
+- T1071.004
+- T1566
+query: |
+  let Indicators = ThreatIntelIndicators
+      | where TimeGenerated > ago(14d)
+      | where IsActive and (isnull(ValidUntil) or ValidUntil > now())
+      | where ObservableKey == "domain-name:value"
+      | summarize arg_max(TimeGenerated, Confidence, Id) by Domain = tolower(ObservableValue);
+  let Recent = WindowsDnsEvents | where Kind == "Query" and TimeGenerated > ago(1h);
+  union
+      (Recent | extend Domain = QueryName | join kind=inner Indicators on Domain),
+      (Recent | extend Domain = ParentDomain | join kind=inner Indicators on Domain)
+  | summarize Queries = count(), Clients = make_set(SrcIpAddr, 20), FirstSeen = min(TimeGenerated)
+      by DnsServer, Domain, IndicatorId = Id, Confidence
+  | extend SrcIpAddr = tostring(Clients[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Domain
+version: 1.0.0
+kind: Scheduled

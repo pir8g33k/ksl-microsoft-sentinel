@@ -1,0 +1,33 @@
+id: d51cc6f2-48b1-4575-a479-9e8a353c777c
+name: "Windows DNS - Queries to frequently abused top-level domains"
+description: |
+  Resolved queries in 7 days to top-level domains that are often used for phishing and malware because they are cheap or free to register. Edit the list for your region and business.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- CommandAndControl
+- InitialAccess
+relevantTechniques:
+- T1566
+- T1071.004
+query: |
+  let SuspiciousTlds = dynamic(["zip", "mov", "top", "xyz", "tk", "gq", "ml", "cf", "ga", "click", "country", "support", "work", "rest"]);
+  WindowsDnsEvents
+  | where TimeGenerated > ago(7d) and Kind == "Query" and ResultCode == "NOERROR"
+  | extend Tld = tostring(split(QueryName, ".")[-1])
+  | where Tld in (SuspiciousTlds)
+  | summarize Queries = count(), Clients = dcount(SrcIpAddr), SampleClients = make_set(SrcIpAddr, 10),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), DnsServer = take_any(DnsServer) by ParentDomain, Tld
+  | order by Clients asc, Queries desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: ParentDomain
+version: 1.0.0
