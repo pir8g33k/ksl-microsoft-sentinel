@@ -1,0 +1,852 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "LinuxServerOnPrem analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '897dff95-3937-48a7-ae8a-5aa13a00a68e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Arc server stopped sending heartbeats",
+        "description": "Detects an on-premises Linux server whose Azure Monitor Agent sent heartbeats in the last day but none for 30 minutes. The server is down, lost outbound connectivity, or the agent was stopped or removed.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 30m;\nHeartbeat\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| where Category == \"Azure Monitor Agent\" and OSType == \"Linux\"\n| summarize LastHeartbeat = max(TimeGenerated), Version = take_any(Version) by Computer\n| where LastHeartbeat < ago(Silence)\n| extend SilentFor = now() - LastHeartbeat",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'bc1c7d63-442a-486f-97fc-aeedbbfc3a7d')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Crontab replaced or edited",
+        "description": "Detects a user's crontab being replaced, edited or deleted through the crontab command. Cron is a common Linux persistence mechanism. Files dropped straight into /etc/cron.d are not logged by cron; use auditd or file integrity monitoring for those.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let ExcludedUsers = dynamic([]);   // add automation accounts that manage crontabs\nOnPremLinuxSyslog()\n| where EventType == \"CrontabChanged\"\n| where TargetUser !in (ExcludedUsers)\n| extend Action = extract(@\"\\) (REPLACE|DELETE|BEGIN EDIT) \\(\", 1, SyslogMessage)\n| project TimeGenerated, Computer, TargetUser, ActorUser, Action, SyslogMessage",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "Execution"
+        ],
+        "techniques": [
+          "T1053"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '86a93933-0f12-4345-8c90-986e58c84739')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Local user account created",
+        "description": "Detects useradd creating a local account on an on-premises Linux server. Attackers add accounts for persistence; legitimate creations should match a change ticket or configuration management run.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremLinuxSyslog()\n| where EventType == \"UserCreated\"\n| extend Uid = extract(@\"UID=(\\d+)\", 1, SyslogMessage), Home = extract(@\"home=([^,]+)\", 1, SyslogMessage),\n         Shell = extract(@\"shell=([^,\\s]+)\", 1, SyslogMessage)\n| where Shell !in (\"/usr/sbin/nologin\", \"/sbin/nologin\", \"/bin/false\")   // remove to include service accounts\n| project TimeGenerated, Computer, TargetUser, Uid, Home, Shell, SyslogMessage",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1136"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '97b9acdd-c0ed-4072-9212-539b46af2cbe')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Logging or audit service stopped",
+        "description": "Detects rsyslog, auditd or the Azure Monitor Agent stopping on an on-premises Linux server. Expected during patching and reboots; outside a change window it can be an attacker blinding the SIEM.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremLinuxSyslog()\n| where EventType == \"LoggingStopped\"\n| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Messages = make_set(SyslogMessage, 10)\n    by Computer",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1070",
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'eb70b303-ebea-4ef0-a340-32e9cd625250')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - User added to a privileged group",
+        "description": "Detects usermod or gpasswd adding a user to a group that grants root or root-equivalent access: sudo, wheel, admin, root, adm, docker, lxd, libvirt, disk, shadow.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let PrivilegedGroups = dynamic([\"sudo\", \"wheel\", \"admin\", \"root\", \"adm\", \"docker\", \"lxd\", \"libvirt\", \"disk\", \"shadow\"]);\nOnPremLinuxSyslog()\n| where EventType == \"GroupMemberAdded\"\n| where GroupName in~ (PrivilegedGroups)\n| project TimeGenerated, Computer, TargetUser, GroupName, ActorUser, ProcessName, SyslogMessage",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e4384019-ad16-42e7-b224-87918450e918')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Direct root logon over SSH",
+        "description": "Detects a successful SSH logon as root. Direct root logons bypass per-user accountability; set PermitRootLogin no (or prohibit-password) and log on as a named user with sudo.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "OnPremLinuxSyslog()\n| where EventType == \"SshLogonSuccess\" and TargetUser == \"root\"\n| project TimeGenerated, Computer, TargetUser, SrcIp, SrcPort, AuthMethod, SyslogMessage",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '8612e2b2-f627-4f9f-8a78-292d10b1888f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Server still alive but stopped sending Syslog",
+        "description": "Detects an on-premises Linux server whose Azure Monitor Agent is still sending heartbeats but whose Syslog stopped for 2 hours after data in the last day. rsyslog stopped, its AMA forwarding config was removed, or the DCR association was deleted.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 2h;\nlet Alive = Heartbeat\n    | where TimeGenerated > ago(30m)\n    | where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n    | where Category == \"Azure Monitor Agent\" and OSType == \"Linux\"\n    | distinct Computer;\nOnPremLinuxSyslog()\n| summarize LastSyslog = max(TimeGenerated) by Computer\n| where LastSyslog < ago(Silence)\n| join kind=inner Alive on Computer\n| project Computer, LastSyslog, SilentFor = now() - LastSyslog",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'f9a26371-142b-40a6-94b8-01b6051aff3f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - SSH brute force against a server",
+        "description": "Detects 10 or more failed or invalid-user SSH logons against one on-premises Linux server from one source within 10 minutes.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 10;\nOnPremLinuxSyslog()\n| where EventType in (\"SshLogonFailure\", \"SshInvalidUser\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),\n            Users = make_set(TargetUser, 20), Methods = make_set(AuthMethod, 5)\n    by Computer, SrcIp\n| where Failures >= Threshold\n| extend TargetUser = tostring(Users[0])",
+        "queryFrequency": "PT10M",
+        "queryPeriod": "PT10M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '84a9e34b-aa79-4746-a5ae-60eb815f8472')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - SSH logon from a public IP address",
+        "description": "Detects a successful SSH logon to an on-premises server from a non-private IPv4 address. Internal servers should only be reachable through a VPN or bastion; a public source means SSH is exposed or NAT hides the real path.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let AllowedPublicSources = dynamic([]);   // add VPN egress or bastion IPs\nOnPremLinuxSyslog()\n| where EventType == \"SshLogonSuccess\"\n| where isnotempty(SrcIp) and ipv4_is_private(SrcIp) == false and SrcIp !startswith \"127.\"\n| where SrcIp !in (AllowedPublicSources)\n| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Logons = count(),\n            Methods = make_set(AuthMethod, 5) by Computer, TargetUser, SrcIp",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1133"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '041333b3-2e4f-459f-bf60-11b93f7567de')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - SSH password spraying from one source",
+        "description": "Detects one source IP failing SSH logons as 10 or more distinct usernames across the Linux server fleet within 30 minutes.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let UserThreshold = 10;\nOnPremLinuxSyslog()\n| where EventType in (\"SshLogonFailure\", \"SshInvalidUser\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Attempts = count(),\n            DistinctUsers = dcount(TargetUser), Users = make_set(TargetUser, 25), Servers = make_set(Computer, 25)\n    by SrcIp\n| where DistinctUsers >= UserThreshold\n| extend TargetUser = tostring(Users[0])",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "PT30M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '69d83916-e714-4e69-9527-6f0a2e015c8d')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - SSH logon succeeded after repeated failures",
+        "description": "Detects a successful SSH logon from a source that failed 10 or more times against the same server in the hour before. A guessed or stuffed password is the usual cause.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let FailureThreshold = 10;\nlet Failures = OnPremLinuxSyslog()\n    | where EventType in (\"SshLogonFailure\", \"SshInvalidUser\")\n    | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated),\n                FailedUsers = make_set(TargetUser, 20) by Computer, SrcIp\n    | where Failures >= FailureThreshold;\nOnPremLinuxSyslog()\n| where EventType == \"SshLogonSuccess\"\n| join kind=inner Failures on Computer, SrcIp\n| where TimeGenerated > FirstFailure\n| summarize SuccessTime = min(TimeGenerated), AuthMethod = take_any(AuthMethod)\n    by Computer, SrcIp, TargetUser, Failures, FirstFailure, LastFailure, FailedUsers = tostring(FailedUsers)",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'adeb4e85-f114-4ae3-93e9-ae33fa2f5852')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Repeated sudo password failures",
+        "description": "Detects a user failing the sudo password prompt repeatedly on one server within an hour. Each sudo failure event already covers up to three attempts. Points to a stolen low-privilege session guessing its way to root.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 2;\nOnPremLinuxSyslog()\n| where EventType == \"SudoAuthFailure\"\n| extend Attempts = toint(extract(@\"(\\d+) incorrect password attempt\", 1, SyslogMessage))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(),\n            Attempts = sum(Attempts), Commands = make_set(extract(@\"COMMAND=(.*)$\", 1, SyslogMessage), 10)\n    by Computer, ActorUser\n| where Events >= Threshold",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110",
+          "T1548"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '6c4dd913-10f8-46cd-abaa-22e483e70aed')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Linux On-Prem - Suspicious command run through sudo",
+        "description": "Detects sudo commands typical of post-exploitation: download and pipe to a shell, reverse shells, base64 decoding, SUID changes, editing sudoers, passwd or shadow, clearing history, and stopping auditd, rsyslog, AMA or SELinux/AppArmor.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Patterns = dynamic([\n    \"| sh\", \"| bash\", \"|sh\", \"|bash\", \"/dev/tcp/\", \"nc -e\", \"ncat -e\", \"socat \", \"mkfifo\",\n    \"base64 -d\", \"base64 --decode\", \"chmod +s\", \"chmod u+s\", \"chmod 4755\",\n    \"visudo\", \"/etc/sudoers\", \"/etc/passwd\", \"/etc/shadow\", \"authorized_keys\",\n    \"history -c\", \"unset HISTFILE\", \"shred \", \"setenforce 0\", \"aa-teardown\",\n    \"stop auditd\", \"stop rsyslog\", \"stop azuremonitoragent\", \"disable auditd\", \"disable rsyslog\",\n    \"iptables -F\", \"ufw disable\", \"systemctl stop firewalld\"]);\nOnPremLinuxSyslog()\n| where EventType == \"SudoCommand\"\n| where Command has_any (Patterns) or (Command has_any (\"curl \", \"wget \") and Command has_any (\"| sh\", \"| bash\", \"|sh\", \"|bash\", \"-O- \", \"-qO-\"))\n| project TimeGenerated, Computer, ActorUser, TargetUser, Command, SyslogMessage",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "DefenseEvasion",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1059",
+          "T1548",
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ActorUser"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}
