@@ -1,0 +1,42 @@
+id: 84a9e34b-aa79-4746-a5ae-60eb815f8472
+name: Linux On-Prem - SSH logon from a public IP address
+description: |
+  Detects a successful SSH logon to an on-premises server from a non-private IPv4 address. Internal servers should only be reachable through a VPN or bastion; a public source means SSH is exposed or NAT hides the real path.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1133
+- T1078
+query: |
+  let AllowedPublicSources = dynamic([]);   // add VPN egress or bastion IPs
+  OnPremLinuxSyslog()
+  | where EventType == "SshLogonSuccess"
+  | where isnotempty(SrcIp) and ipv4_is_private(SrcIp) == false and SrcIp !startswith "127."
+  | where SrcIp !in (AllowedPublicSources)
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Logons = count(),
+              Methods = make_set(AuthMethod, 5) by Computer, TargetUser, SrcIp
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0
+kind: Scheduled

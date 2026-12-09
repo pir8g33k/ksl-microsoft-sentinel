@@ -1,0 +1,36 @@
+id: 86a93933-0f12-4345-8c90-986e58c84739
+name: Linux On-Prem - Local user account created
+description: |
+  Detects useradd creating a local account on an on-premises Linux server. Attackers add accounts for persistence; legitimate creations should match a change ticket or configuration management run.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1136.001
+query: |
+  OnPremLinuxSyslog()
+  | where EventType == "UserCreated"
+  | extend Uid = extract(@"UID=(\d+)", 1, SyslogMessage), Home = extract(@"home=([^,]+)", 1, SyslogMessage),
+           Shell = extract(@"shell=([^,\s]+)", 1, SyslogMessage)
+  | where Shell !in ("/usr/sbin/nologin", "/sbin/nologin", "/bin/false")   // remove to include service accounts
+  | project TimeGenerated, Computer, TargetUser, Uid, Home, Shell, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+version: 1.0.0
+kind: Scheduled

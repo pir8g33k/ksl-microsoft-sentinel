@@ -1,0 +1,31 @@
+id: 97b9acdd-c0ed-4072-9212-539b46af2cbe
+name: Linux On-Prem - Logging or audit service stopped
+description: |
+  Detects rsyslog, auditd or the Azure Monitor Agent stopping on an on-premises Linux server. Expected during patching and reboots; outside a change window it can be an attacker blinding the SIEM.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+- T1070
+query: |
+  OnPremLinuxSyslog()
+  | where EventType == "LoggingStopped"
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Messages = make_set(SyslogMessage, 10)
+      by Computer
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
+kind: Scheduled
