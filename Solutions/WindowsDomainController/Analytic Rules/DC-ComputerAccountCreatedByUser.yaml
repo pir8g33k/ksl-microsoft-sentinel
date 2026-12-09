@@ -1,0 +1,37 @@
+id: a106a280-8b98-44de-ba46-9839454b1fdc
+name: "AD DC - Computer account created by a non-admin user"
+description: |
+  Detects a computer account created (4741) by a user account that is not in the ComputerJoinAccounts list. By default any user can add up to 10 machines (ms-DS-MachineAccountQuota); attackers use new machine accounts for RBCD and relay attacks. Add your join service accounts and helpdesk group members to the list, or set MachineAccountQuota to 0.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1136.002
+query: |
+  let ComputerJoinAccounts = dynamic(["svc-domainjoin", "svc-sccm"]);
+  ADSecurityEvents
+  | where EventType == "ComputerAccountCreated"
+  | where SubjectUserName !endswith "$" and SubjectUserName !in~ (ComputerJoinAccounts)
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, NewComputer = TargetUserName, SamAccountNameChanged
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled
