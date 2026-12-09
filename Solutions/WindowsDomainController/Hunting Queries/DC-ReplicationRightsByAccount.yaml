@@ -1,0 +1,28 @@
+id: 407490ff-d985-4132-b414-a64bf9381760
+name: "AD DC - Replication rights used, by account"
+description: |
+  Every account that used directory replication rights (4662) in 7 days. Expect only DC computer accounts and the Entra Connect sync account; use this list to fill AllowedReplicators in the DCSync rule.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.006
+query: |
+  let ReplicationRights = dynamic(["1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2", "89e95b76-444d-4c62-991a-0facbeda640c"]);
+  ADSecurityEvents
+  | where TimeGenerated > ago(7d)
+  | where EventType == "DirectoryObjectOperation" and ReplicationProperties has_any (ReplicationRights)
+  | summarize Operations = count(), LastSeen = max(TimeGenerated), DCs = make_set(Computer, 5)
+      by SubjectUserName, SubjectDomainName, IsComputerAccount = SubjectUserName endswith "$"
+  | extend Computer = tostring(DCs[0])
+  | order by IsComputerAccount asc, Operations desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

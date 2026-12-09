@@ -1,0 +1,26 @@
+id: 8529f7a3-2742-48f8-81eb-5ed9a9f426c0
+name: "AD DC - Services still issued RC4 tickets"
+description: |
+  RC4 (0x17) service tickets by service over 7 days. Each service listed is a Kerberoasting target that cracks fast; set msDS-SupportedEncryptionTypes to AES on the account and rotate its password.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.003
+query: |
+  ADSecurityEvents
+  | where TimeGenerated > ago(7d)
+  | where EventType == "KerberosServiceTicket" and TicketEncryptionType == "0x17"
+  | summarize Tickets = count(), Requesters = dcount(TargetUserName), SampleRequesters = make_set(TargetUserName, 10),
+      LastSeen = max(TimeGenerated), DCs = make_set(Computer, 5) by KerberosService
+  | extend Computer = tostring(DCs[0])
+  | order by Tickets desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

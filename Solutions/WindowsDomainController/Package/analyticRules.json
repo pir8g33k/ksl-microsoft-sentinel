@@ -1,0 +1,663 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsDomainController analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e9fa4ccb-3c5a-4f23-96b7-2f72bc45aba8')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - AdminSDHolder object modified",
+        "description": "Detects any change (5136) to CN=AdminSDHolder,CN=System. Its permissions are copied to every protected account and group by SDProp within an hour, so a single change grants lasting control over Domain Admins and similar groups. Needs Directory Service Changes auditing and the AdminSDHolder SACL.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ADSecurityEvents\n| where EventType == \"DirectoryObjectModified\" and ObjectDN has \"CN=AdminSDHolder,CN=System\"\n| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectDN, AttributeLDAPDisplayName,\n    OperationType, AttributeValue\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098",
+          "T1484"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '06bb61e8-f4b7-4043-9495-96ed2747d799')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - AS-REP roasting: TGT issued without pre-authentication",
+        "description": "Detects successful Kerberos TGT requests (4768) with pre-authentication type 0. Accounts with 'Do not require Kerberos preauthentication' return a crackable AS-REP to anyone who asks; the request and the account setting are both findings.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ADSecurityEvents\n| where EventType == \"KerberosTGTRequest\" and PreAuthType == \"0\" and ResultCode == \"0x0\"\n| summarize Requests = count(), Sources = make_set(ClientAddress, 10),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, TargetUserName, TargetDomainName\n| extend AccountFullName = strcat(TargetDomainName, \"\\\\\", TargetUserName), ClientAddress = tostring(Sources[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1558"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientAddress"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'a106a280-8b98-44de-ba46-9839454b1fdc')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Computer account created by a non-admin user",
+        "description": "Detects a computer account created (4741) by a user account that is not in the ComputerJoinAccounts list. By default any user can add up to 10 machines (ms-DS-MachineAccountQuota); attackers use new machine accounts for RBCD and relay attacks. Add your join service accounts and helpdesk group members to the list, or set MachineAccountQuota to 0.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let ComputerJoinAccounts = dynamic([\"svc-domainjoin\", \"svc-sccm\"]);\nADSecurityEvents\n| where EventType == \"ComputerAccountCreated\"\n| where SubjectUserName !endswith \"$\" and SubjectUserName !in~ (ComputerJoinAccounts)\n| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, NewComputer = TargetUserName, SamAccountNameChanged\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1136"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ff1ce9e6-2736-4b70-8514-4fca463f9ee5')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - DCSync: directory replication by an account that is not a DC",
+        "description": "Detects use of the directory replication rights (DS-Replication-Get-Changes, -All, -In-Filtered-Set) in 4662 by an account that is not a domain controller computer account. DCSync pulls password hashes, including krbtgt. Needs Directory Service Access auditing and the replication SACL on the domain root (SACL/Set-DCAuditSacl.ps1). Add your Entra Connect sync account to AllowedReplicators.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let ReplicationRights = dynamic([\"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2\",\n    \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\", \"89e95b76-444d-4c62-991a-0facbeda640c\"]);\nlet AllowedReplicators = dynamic([\"MSOL_\", \"AAD_\"]);\nADSecurityEvents\n| where EventType == \"DirectoryObjectOperation\" and ReplicationProperties has_any (ReplicationRights)\n| where SubjectUserName !endswith \"$\"\n| where not(SubjectUserName has_any (AllowedReplicators))\n| summarize Operations = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by Computer, SubjectUserName, SubjectDomainName, SubjectLogonId\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1003"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'f674d26a-fcda-4569-b38d-924568f07427')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Delegation, SPN or UAC flag added to an account",
+        "description": "Detects values added (5136, %%14674) to msDS-AllowedToActOnBehalfOfOtherIdentity (resource-based constrained delegation), msDS-AllowedToDelegateTo (constrained delegation), servicePrincipalName (targeted Kerberoasting) or userAccountControl by a user account. Needs the descendant user and computer write SACL (SACL/Set-DCAuditSacl.ps1 -IncludeUserComputerWrites).",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ADSecurityEvents\n| where EventType == \"DirectoryObjectModified\" and OperationType == \"%%14674\"\n| where AttributeLDAPDisplayName in (\"msDS-AllowedToActOnBehalfOfOtherIdentity\", \"msDS-AllowedToDelegateTo\",\n    \"servicePrincipalName\", \"userAccountControl\")\n| where SubjectUserName !endswith \"$\"\n| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectDN, ObjectClass,\n    AttributeLDAPDisplayName, AttributeValue\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1134",
+          "T1558"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e8322b88-d016-4d0a-aa5c-28a77533d32f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Group Policy object created, changed or deleted",
+        "description": "Detects Group Policy containers being created (5137), modified (5136) or deleted (5141). One GPO change reaches every machine it applies to; attackers use it to push scheduled tasks, local admins or disabled defences. Suppress during approved change windows.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ADSecurityEvents\n| where EventType in (\"DirectoryObjectModified\", \"DirectoryObjectCreated\", \"DirectoryObjectDeleted\")\n| where ObjectClass == \"groupPolicyContainer\"\n| summarize Changes = count(), Attributes = make_set(AttributeLDAPDisplayName, 10), Actions = make_set(EventType, 3),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, SubjectUserName, SubjectDomainName, ObjectDN\n| extend GpoGuid = extract(@\"(?i)CN=(\\{[0-9a-f-]+\\})\", 1, ObjectDN), AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1484"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '4eb83c3e-b447-4967-9c24-00fd70fc3eac')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Kerberoasting: many RC4 service tickets from one account",
+        "description": "Detects one account requesting RC4 (0x17) Kerberos service tickets (4769) for 5 or more different services within an hour. Kerberoasting tools request RC4 tickets for accounts with SPNs and crack them offline. Needs the DC DCR (RC4-filtered 4769) and Kerberos Service Ticket Operations auditing.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let SpnThreshold = 5;\nADSecurityEvents\n| where EventType == \"KerberosServiceTicket\" and TicketEncryptionType == \"0x17\" and ResultCode == \"0x0\"\n| where KerberosService !endswith \"$\" and KerberosService !~ \"krbtgt\"\n| where TargetUserName !endswith \"$\"\n| summarize SPNs = dcount(KerberosService), Services = make_set(KerberosService, 25),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by Computer, TargetUserName, TargetDomainName, ClientAddress\n| where SPNs >= SpnThreshold\n| extend AccountFullName = strcat(TargetDomainName, \"\\\\\", TargetUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1558"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientAddress"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '9a984b51-fde8-4030-8a8d-817303ddbd2e')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Password spraying against the domain",
+        "description": "Detects one source failing Kerberos pre-authentication with bad password (4771, 0x18) or NTLM validation with bad password (4776, 0xc000006a) for 15 or more distinct accounts within 30 minutes.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let AccountThreshold = 15;\nunion\n    (ADSecurityEvents | where EventType == \"KerberosPreAuthFailed\" and ResultCode == \"0x18\"\n        | project TimeGenerated, Computer, Account = TargetUserName, Source = ClientAddress, Protocol = \"Kerberos\"),\n    (ADSecurityEvents | where EventType == \"NtlmValidation\" and ResultCode == \"0xc000006a\"\n        | project TimeGenerated, Computer, Account = TargetUserName, Source = NtlmWorkstation, Protocol = \"NTLM\")\n| where isnotempty(Source) and Source != \"-\"\n| summarize Accounts = dcount(Account), SampleAccounts = make_set(Account, 25), DCs = make_set(Computer, 5),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Protocol\n| where Accounts >= AccountThreshold\n| extend Computer = tostring(DCs[0])",
+        "queryFrequency": "PT30M",
+        "queryPeriod": "PT30M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '5bb83304-68a5-491b-850e-64e81ca072b3')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Privileged group properties changed",
+        "description": "Detects changes (4735, 4737) to the properties of a built-in privileged group such as Domain Admins, Enterprise Admins or DnsAdmins: name, scope, SID history or description. Membership changes are covered by the foundation rule 'Member added to a privileged group'.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let PrivilegedGroups = dynamic([\"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\", \"Administrators\",\n    \"Account Operators\", \"Backup Operators\", \"Server Operators\", \"Print Operators\", \"DnsAdmins\",\n    \"Group Policy Creator Owners\", \"Enterprise Key Admins\", \"Key Admins\", \"Cert Publishers\"]);\nADSecurityEvents\n| where EventType == \"SecurityGroupChanged\" and TargetUserName in~ (PrivilegedGroups)\n| project TimeGenerated, Computer, Group = TargetUserName, SubjectUserName, SubjectDomainName, Activity, EventData\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '8b31eef4-f510-435f-8b23-be08d4ed8173')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "AD DC - Domain trust or Kerberos policy changed",
+        "description": "Detects a domain trust being created (4706) or modified (4716), or the Kerberos policy being changed (4713). Trusts open authentication paths between domains and are rarely changed; a Kerberos policy change can extend ticket lifetimes.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ADSecurityEvents\n| where EventType in (\"TrustCreated\", \"TrustModified\", \"KerberosPolicyChanged\")\n| project TimeGenerated, Computer, EventType, Activity, SubjectUserName, SubjectDomainName, EventData\n| extend AccountFullName = strcat(SubjectDomainName, \"\\\\\", SubjectUserName)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1484"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountFullName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

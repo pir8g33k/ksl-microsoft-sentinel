@@ -1,0 +1,67 @@
+id: 5b8e2f41-9c3d-4a7e-b6f1-2d0e8a9c4b73
+Function:
+  Title: ADSecurityEvents - Kerberos and directory service events from domain controllers
+  Version: '1.0.0'
+  LastUpdated: '2026-12-09'
+Category: Microsoft Sentinel Parser
+FunctionName: ADSecurityEvents
+FunctionAlias: ADSecurityEvents
+Description: |
+  Returns the domain controller SecurityEvent rows used by the WindowsDomainController
+  solution and pulls the Kerberos and directory service fields out of EventData, so the
+  analytic rules and hunting queries can filter on them directly.
+
+  Event IDs
+  4662 (directory object operation, DCSync), 4706 / 4713 / 4716 (trusts, Kerberos policy),
+  4735 / 4737 (group changed), 4741 / 4742 / 4743 (computer accounts), 4768 / 4769 / 4771
+  (Kerberos), 4776 (NTLM validation), 5136 / 5137 / 5141 (directory object changes)
+
+  Added columns
+  EventType, TicketEncryptionType, TicketOptions, PreAuthType, ResultCode, KerberosService,
+  ClientAddress, ClientPort, NtlmWorkstation, ObjectDN, ObjectGUID, ObjectClass,
+  AttributeLDAPDisplayName, AttributeValue, OperationType, ReplicationProperties,
+  SamAccountNameChanged
+
+  ResultCode holds the Kerberos result code (4768, 4769, 4771) or the NTLM status (4776).
+  OperationType for 5136 is %%14674 (value added) or %%14675 (value deleted).
+FunctionQuery: |
+  SecurityEvent
+  | where EventID in (4662, 4706, 4713, 4716, 4735, 4737, 4741, 4742, 4743, 4768, 4769, 4771, 4776, 5136, 5137, 5141)
+  | extend ED = parse_xml(EventData)
+  | mv-apply D = ED.EventData.Data on (
+      summarize F = make_bag(bag_pack(tostring(D["@Name"]), tostring(D["#text"])))
+    )
+  | extend EventType = case(
+      EventID == 4768, "KerberosTGTRequest",
+      EventID == 4769, "KerberosServiceTicket",
+      EventID == 4771, "KerberosPreAuthFailed",
+      EventID == 4776, "NtlmValidation",
+      EventID == 4662, "DirectoryObjectOperation",
+      EventID == 5136, "DirectoryObjectModified",
+      EventID == 5137, "DirectoryObjectCreated",
+      EventID == 5141, "DirectoryObjectDeleted",
+      EventID == 4741, "ComputerAccountCreated",
+      EventID == 4742, "ComputerAccountChanged",
+      EventID == 4743, "ComputerAccountDeleted",
+      EventID in (4735, 4737), "SecurityGroupChanged",
+      EventID == 4706, "TrustCreated",
+      EventID == 4716, "TrustModified",
+      EventID == 4713, "KerberosPolicyChanged",
+      "Other")
+  | extend TicketEncryptionType = tostring(F.TicketEncryptionType),
+      TicketOptions = tostring(F.TicketOptions),
+      PreAuthType = tostring(F.PreAuthType),
+      ResultCode = tolower(tostring(F.Status)),
+      KerberosService = tostring(F.ServiceName),
+      ClientAddress = trim_start(@"::ffff:", tostring(F.IpAddress)),
+      ClientPort = tostring(F.IpPort),
+      NtlmWorkstation = tostring(F.Workstation),
+      ObjectDN = tostring(F.ObjectDN),
+      ObjectGUID = tostring(F.ObjectGUID),
+      ObjectClass = tostring(F.ObjectClass),
+      AttributeLDAPDisplayName = tostring(F.AttributeLDAPDisplayName),
+      AttributeValue = tostring(F.AttributeValue),
+      OperationType = tostring(F.OperationType),
+      ReplicationProperties = tostring(F.Properties),
+      SamAccountNameChanged = tostring(F.SamAccountName)
+  | project-away ED, F
