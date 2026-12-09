@@ -71,4 +71,4 @@ The parser, rules, collector and worker were written against Imperva's documente
 
 ## Related guide
 
-Full write-up with background: [How to Ingest Imperva Cloud WAF Logs into Microsoft Sentinel without AWS](https://www.jameseduard.com/) (update this link once the article is published).
+Full write-up with background: [How to Ingest Imperva Cloud WAF Logs into Microsoft Sentinel without AWS: The Complete Guide](https://www.jameseduard.com/how-to-ingest-imperva-cloud-waf-logs-into-microsoft-sentinel-without-aws/)
