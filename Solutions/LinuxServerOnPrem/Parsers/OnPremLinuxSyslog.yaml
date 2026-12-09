@@ -1,0 +1,84 @@
+id: 8003518f-38a0-461a-b024-0d56aa78fb94
+Function:
+  Title: OnPremLinuxSyslog - Syslog from on-premises Linux servers (Azure Arc)
+  Version: '1.0.0'
+  LastUpdated: '2026-12-09'
+Category: Microsoft Sentinel Parser
+FunctionName: OnPremLinuxSyslog
+FunctionAlias: OnPremLinuxSyslog
+Description: |
+  Returns Syslog rows from on-premises Linux servers that send through Azure Arc
+  and the Azure Monitor Agent, with a readable EventType and the user, source IP
+  and command fields the analytic rules use, extracted from sshd, sudo, su,
+  useradd, userdel, usermod, gpasswd, passwd, crontab, systemd and rsyslogd messages.
+
+  Which rows count as on-premises
+  _ResourceId points to an Azure Arc machine (Microsoft.HybridCompute/machines).
+  Pass IncludeAzureVMs=true to return every Syslog row instead, for example in a
+  workspace where Azure VMs and Arc servers share the same detections. Rows that
+  arrive through a log forwarder (firewalls, ESXi) carry the forwarder's
+  _ResourceId, so keep forwarders out of the scope of these rules or filter them
+  by Computer.
+
+  Output columns
+  TimeGenerated, Computer, ArcResourceId, HostIP, Facility, SeverityLevel,
+  ProcessName, ProcessID, EventType, TargetUser, ActorUser, SrcIp, SrcPort,
+  AuthMethod, GroupName, Command, SyslogMessage
+
+  EventType values
+  SshLogonSuccess, SshLogonFailure, SshInvalidUser, SudoCommand, SudoAuthFailure,
+  SuSession, UserCreated, UserDeleted, GroupMemberAdded, PasswordChanged,
+  CrontabChanged, LoggingStopped, Other
+FunctionParams:
+- Name: IncludeAzureVMs
+  Type: bool
+  Default: 'false'
+FunctionQuery: |
+  Syslog
+  | where IncludeAzureVMs or _ResourceId has "/providers/microsoft.hybridcompute/machines/"
+  | extend Proc = tolower(ProcessName)
+  | extend EventType = case(
+      Proc in ("sshd", "sshd-session") and SyslogMessage startswith "Accepted ", "SshLogonSuccess",
+      Proc in ("sshd", "sshd-session") and SyslogMessage matches regex @"^Failed (password|publickey|keyboard-interactive|none) for ", "SshLogonFailure",
+      Proc in ("sshd", "sshd-session") and SyslogMessage startswith "Invalid user ", "SshInvalidUser",
+      Proc == "sudo" and SyslogMessage has "COMMAND=", "SudoCommand",
+      Proc == "sudo" and SyslogMessage has "incorrect password attempt", "SudoAuthFailure",
+      Proc == "su" and SyslogMessage has "session opened for user", "SuSession",
+      Proc == "useradd" and SyslogMessage has "new user: name=", "UserCreated",
+      Proc == "userdel" and SyslogMessage has "delete user", "UserDeleted",
+      Proc in ("usermod", "gpasswd") and SyslogMessage has " to group ", "GroupMemberAdded",   // usermod also logs " to shadow group "; ignored to avoid duplicates
+      Proc in ("passwd", "chpasswd") and SyslogMessage has "password changed for", "PasswordChanged",
+      Proc == "crontab" and SyslogMessage matches regex @"\) (REPLACE|DELETE|BEGIN EDIT) \(", "CrontabChanged",
+      (Proc == "rsyslogd" and SyslogMessage has "exiting on signal")
+        or (Proc == "systemd" and SyslogMessage has_any ("Stopping System Logging Service", "Stopping Security Auditing Service", "Stopping Azure Monitor Agent", "Stopping rsyslog", "Stopping auditd", "Stopping azuremonitoragent")), "LoggingStopped",
+      "Other")
+  | extend
+      TargetUser = case(
+        EventType == "SshLogonSuccess", extract(@"^Accepted \S+ for (\S+) from", 1, SyslogMessage),
+        EventType == "SshLogonFailure", extract(@" for (?:invalid user )?(\S*) from ", 1, SyslogMessage),
+        EventType == "SshInvalidUser", extract(@"^Invalid user (\S*) from", 1, SyslogMessage),
+        EventType == "SudoCommand", extract(@"USER=(\S+)", 1, SyslogMessage),
+        EventType == "SuSession", extract(@"session opened for user ([^\s(]+)", 1, SyslogMessage),
+        EventType == "UserCreated", extract(@"new user: name=([^,\s]+)", 1, SyslogMessage),
+        EventType == "UserDeleted", extract(@"delete user '([^']+)'", 1, SyslogMessage),
+        EventType == "GroupMemberAdded", coalesce(extract(@"add '([^']+)' to group", 1, SyslogMessage), extract(@"user (\S+) added by", 1, SyslogMessage)),
+        EventType == "PasswordChanged", extract(@"password changed for (\S+)", 1, SyslogMessage),
+        EventType == "CrontabChanged", extract(@"\) (?:REPLACE|DELETE|BEGIN EDIT) \(([^)]+)\)", 1, SyslogMessage),
+        ""),
+      ActorUser = case(
+        EventType in ("SudoCommand", "SudoAuthFailure"), extract(@"^\s*(\S+) :", 1, SyslogMessage),
+        EventType == "SuSession", extract(@" by ([^\s(]+)", 1, SyslogMessage),
+        EventType == "GroupMemberAdded", extract(@"added by (\S+) to group", 1, SyslogMessage),
+        EventType == "CrontabChanged", extract(@"^\(([^)]+)\)", 1, SyslogMessage),
+        ""),
+      SrcIp = iff(EventType startswith "Ssh", extract(@" from (\S+?)(?: port |$)", 1, SyslogMessage), ""),
+      SrcPort = iff(EventType startswith "Ssh", extract(@" port (\d+)", 1, SyslogMessage), ""),
+      AuthMethod = case(
+        EventType == "SshLogonSuccess", extract(@"^Accepted (\S+) for", 1, SyslogMessage),
+        EventType == "SshLogonFailure", extract(@"^Failed (\S+) for", 1, SyslogMessage),
+        ""),
+      GroupName = iff(EventType == "GroupMemberAdded", coalesce(extract(@"to group '([^']+)'", 1, SyslogMessage), extract(@"to group (\S+)", 1, SyslogMessage)), ""),
+      Command = iff(EventType == "SudoCommand", extract(@"COMMAND=(.*)$", 1, SyslogMessage), "")
+  | project TimeGenerated, Computer, ArcResourceId = _ResourceId, HostIP, Facility, SeverityLevel,
+      ProcessName, ProcessID, EventType, TargetUser, ActorUser, SrcIp, SrcPort, AuthMethod,
+      GroupName, Command, SyslogMessage
