@@ -1,0 +1,29 @@
+id: c7881548-ee87-4742-b888-c2e6268be8b1
+name: "Windows DNS - Top talking clients and domains"
+description: |
+  Clients with the most queries in 24 hours, their distinct domains and share of failures. A sudden new top talker is worth a look, and the list helps choose exclusion filters.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071.004
+query: |
+  WindowsDnsEvents
+  | where TimeGenerated > ago(1d) and Kind == "Query"
+  | summarize Queries = count(), Domains = dcount(ParentDomain), Failures = countif(ResultCode != "NOERROR"),
+      TopDomains = make_set(ParentDomain, 10) by DnsServer, SrcIpAddr
+  | extend FailureRate = round(100.0 * Failures / Queries, 1)
+  | top 50 by Queries desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

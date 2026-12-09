@@ -1,0 +1,25 @@
+id: 04290639-84f6-4caa-af49-cff927de9809
+name: "Windows DNS - Record and zone changes timeline"
+description: |
+  All DNS audit changes in 7 days: zones, manual and dynamic record changes, forwarders, settings and policies. Use it during investigations and to baseline normal dynamic update sources.
+requiredDataConnectors:
+- connectorId: KslWindowsDnsServerArcAma
+  dataTypes:
+  - Event
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1565.002
+- T1584.002
+query: |
+  WindowsDnsEvents
+  | where TimeGenerated > ago(7d) and Kind == "Audit"
+  | project TimeGenerated, DnsServer, EventID, RecordType, RecordName, Zone, UpdateSource, Description
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0

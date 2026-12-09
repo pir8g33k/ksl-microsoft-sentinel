@@ -1,0 +1,32 @@
+id: 9253e1f2-c18c-4c43-9802-b414bac6afd0
+name: "Windows DNS - TXT and NULL query volume by client"
+description: |
+  Clients sending many TXT, NULL or ANY queries in 24 hours. Mail servers and some security agents query TXT legitimately; workstations rarely do, and DNS tunneling relies on these types.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1071.004
+- T1048.003
+query: |
+  WindowsDnsEvents
+  | where TimeGenerated > ago(1d) and Kind == "Query"
+  | where QueryTypeName in ("TXT", "NULL", "ANY")
+  | summarize Queries = count(), Domains = dcount(ParentDomain), TopDomains = make_set(ParentDomain, 10),
+      Types = make_set(QueryTypeName, 3) by DnsServer, SrcIpAddr
+  | where Queries > 50
+  | order by Queries desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

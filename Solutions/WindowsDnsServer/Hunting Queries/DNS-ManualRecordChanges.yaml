@@ -1,0 +1,26 @@
+id: 11e6211c-c122-4450-94ee-f99e7eaf54fa
+name: "Windows DNS - Manually created or deleted records"
+description: |
+  Records created (515) or deleted (516) outside dynamic update in 7 days, by zone and name. In AD-integrated zones these come from administrators or tools such as Powermad and dnstool; compare them with change tickets.
+requiredDataConnectors:
+- connectorId: KslWindowsDnsServerArcAma
+  dataTypes:
+  - Event
+tactics:
+- Persistence
+- CredentialAccess
+relevantTechniques:
+- T1557
+- T1565.002
+query: |
+  WindowsDnsEvents
+  | where TimeGenerated > ago(7d) and Kind == "Audit" and EventID in (515, 516)
+  | summarize Changes = count(), Actions = make_set(EventID, 2), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by DnsServer, Zone, RecordName, RecordType
+  | order by LastSeen desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0
