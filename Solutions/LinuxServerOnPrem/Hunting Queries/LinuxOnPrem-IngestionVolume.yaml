@@ -1,0 +1,26 @@
+id: 7a1b1363-4fb5-4065-b57f-f3c6d2046282
+name: Linux On-Prem - Ingestion volume by server, facility and process
+description: |
+  Finds the servers, facilities and processes that drive Syslog ingestion cost over 7 days, so you can raise the DCR minimum level where volume adds no security value.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  Syslog
+  | where TimeGenerated > ago(7d)
+  | where _ResourceId has "/providers/microsoft.hybridcompute/machines/"
+  | summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3)
+      by Computer, Facility, SeverityLevel, ProcessName
+  | order by GB desc
+  | take 100
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

@@ -1,0 +1,86 @@
+{
+  "id": "KslLinuxServerOnPremArcAma",
+  "title": "On-Prem Linux Server Syslog via AMA (Azure Arc)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects Syslog from **on-premises Linux servers** onboarded to **Azure Arc**, through the **Azure Monitor Agent** and a Syslog via AMA Data Collection Rule. Events land in the **Syslog** table; the **OnPremLinuxSyslog** parser keeps only rows from Arc machines and extracts EventType, users, source IPs and sudo commands for the analytic rules and hunting queries in this solution.",
+  "additionalRequirementBanner": "This connector depends on the **OnPremLinuxSyslog** parser (Parsers/OnPremLinuxSyslog.yaml). Deploy it before the analytic rules. The parser can take 10 to 15 minutes to become available after deployment.",
+  "graphQueries": [
+    {
+      "metricName": "Syslog from on-prem Arc Linux servers",
+      "legend": "On-prem Linux servers",
+      "baseQuery": "OnPremLinuxSyslog()"
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Events by server and type (last 24 hours)",
+      "query": "OnPremLinuxSyslog()\n| where TimeGenerated > ago(24h)\n| summarize count() by Computer, EventType"
+    },
+    {
+      "description": "Failed SSH logons by source",
+      "query": "OnPremLinuxSyslog()\n| where EventType in (\"SshLogonFailure\", \"SshInvalidUser\")\n| summarize Failures = count(), Users = make_set(TargetUser, 10) by Computer, SrcIp\n| order by Failures desc"
+    },
+    {
+      "description": "Agent health of on-prem Linux servers",
+      "query": "Heartbeat\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| where OSType == \"Linux\"\n| summarize LastHeartbeat = max(TimeGenerated) by Computer, Category, Version"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "Syslog (Azure Arc machines)",
+      "lastDataReceivedQuery": "OnPremLinuxSyslog()\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "OnPremLinuxSyslog()\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(30d)"
+      ]
+    }
+  ],
+  "availability": { "status": 1, "isPreview": false },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": { "write": true, "read": true, "delete": true }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Azure Arc",
+        "description": "Servers onboarded to Azure Arc (Azure Connected Machine Onboarding role for the onboarding identity)."
+      },
+      {
+        "name": "Data Collection Rules",
+        "description": "Monitoring Contributor on the DCR resource group and Log Analytics Contributor on the workspace."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Check the servers",
+      "description": "Run **Arc/Invoke-ArcPreflight.sh <region>** as root on each server: OS, systemd, rsyslog, disk, time, outbound HTTPS to the Arc and Azure Monitor endpoints, legacy OMS agent."
+    },
+    {
+      "title": "2. Onboard to Azure Arc",
+      "description": "Create an onboarding service principal (**Arc/New-ArcOnboardingServicePrincipal.sh**) and run **Arc/Install-ArcAgent.sh** on each server, or use the script generated under **Azure Arc > Machines > Add**."
+    },
+    {
+      "title": "3. Deploy the DCR and AMA",
+      "description": "Run **DCR/deploy-dcr.sh <dcr-rg> <workspace-resource-id> <arc-rg>** to create the Syslog DCR, install AMA and associate every Linux Arc machine. Assign **Policy/assign-ama-dcr-policy.sh** so new servers are covered automatically."
+    },
+    {
+      "title": "4. Check a server",
+      "description": "Run **Server/Test-AmaCollection.sh** as root: Arc, AMA, downloaded DCR, rsyslog forwarding, and a tagged test event."
+    },
+    {
+      "title": "5. Deploy the content",
+      "description": "Deploy **Package/mainTemplate.json** (parser, analytic rules, hunting queries). Use enableRules=false to tune first."
+    }
+  ]
+}

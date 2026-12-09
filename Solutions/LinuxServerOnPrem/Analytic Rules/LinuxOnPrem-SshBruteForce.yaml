@@ -1,0 +1,42 @@
+id: f9a26371-142b-40a6-94b8-01b6051aff3f
+name: Linux On-Prem - SSH brute force against a server
+description: |
+  Detects 10 or more failed or invalid-user SSH logons against one on-premises Linux server from one source within 10 minutes.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110.001
+query: |
+  let Threshold = 10;
+  OnPremLinuxSyslog()
+  | where EventType in ("SshLogonFailure", "SshInvalidUser")
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),
+              Users = make_set(TargetUser, 20), Methods = make_set(AuthMethod, 5)
+      by Computer, SrcIp
+  | where Failures >= Threshold
+  | extend TargetUser = tostring(Users[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0
+kind: Scheduled

@@ -13,6 +13,7 @@ Each solution is self-contained and follows the folder layout of the official [A
 | [Windows Security Events](Solutions/WindowsSecurityEvents) | Windows Security Events via AMA (Azure Arc + XPath) | 3 analytic rules, 3 hunting queries, XPath DCR templates, AMA + DCR association template | [Deployment guide](Solutions/WindowsSecurityEvents/docs/DEPLOYMENT.md) |
 | [On-Prem Windows Server](Solutions/WindowsServerOnPrem) | Windows Security Events via AMA (Azure Arc, on-premises) | Parser, 12 analytic rules, 9 hunting queries, Arc pre-flight and at-scale onboarding, audit policy baseline, DCR and Azure Policy templates | [Deployment guide](Solutions/WindowsServerOnPrem/docs/DEPLOYMENT.md) |
 | [Active Directory Domain Controllers](Solutions/WindowsDomainController) | Windows Security Events via AMA (Azure Arc, domain controllers) | Parser, 10 analytic rules, 8 hunting queries, DC audit GPO, AD SACL scripts, DC DCR with RC4 and failure filters, Azure Policy for new DCs | [Deployment guide](Solutions/WindowsDomainController/docs/DEPLOYMENT.md) |
+| [On-Prem Linux Server](Solutions/LinuxServerOnPrem) | Syslog via AMA (Azure Arc, on-premises) | Parser, 13 analytic rules, 9 hunting queries, Arc pre-flight and at-scale onboarding, Syslog DCR with per-facility levels, on-server collection check, Azure Policy templates | [Deployment guide](Solutions/LinuxServerOnPrem/docs/DEPLOYMENT.md) |
 
 ## Layout of a solution
 

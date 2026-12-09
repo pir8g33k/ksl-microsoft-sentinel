@@ -1,0 +1,40 @@
+id: 94763aa8-4002-4de1-a848-23dff7dda692
+name: Linux On-Prem - User logging on over SSH from a new source
+description: |
+  Lists SSH logons in the last day from a source IP that user had not used in the previous 14 days. Stolen keys or passwords used from a new machine show up here.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- InitialAccess
+- LateralMovement
+relevantTechniques:
+- T1078
+- T1021.004
+query: |
+  let Baseline = OnPremLinuxSyslog()
+      | where TimeGenerated between (ago(15d) .. ago(1d))
+      | where EventType == "SshLogonSuccess"
+      | distinct TargetUser, SrcIp;
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(1d)
+  | where EventType == "SshLogonSuccess"
+  | join kind=leftanti Baseline on TargetUser, SrcIp
+  | summarize FirstSeen = min(TimeGenerated), Logons = count(), Servers = make_set(Computer, 20),
+      Methods = make_set(AuthMethod, 5) by TargetUser, SrcIp
+  | extend Computer = tostring(Servers[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0
