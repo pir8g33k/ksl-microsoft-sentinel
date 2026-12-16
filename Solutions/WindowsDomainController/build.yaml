@@ -1,4 +1,0 @@
-# Settings for tools/build_package.py
-mainParser: ADSecurityEvents
-title: Active Directory Domain Controllers (Azure Arc + AMA) for Microsoft Sentinel
-shortName: WindowsDomainController

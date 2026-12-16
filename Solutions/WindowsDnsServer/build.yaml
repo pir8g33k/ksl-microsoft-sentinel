@@ -1,4 +1,0 @@
-# Settings for tools/build_package.py
-mainParser: WindowsDnsEvents
-title: Windows DNS Server (Azure Arc + AMA) for Microsoft Sentinel
-shortName: WindowsDnsServer
