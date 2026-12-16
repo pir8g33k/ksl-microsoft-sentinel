@@ -9,7 +9,7 @@ The forwarder receives syslog from the ESXi hosts and vCenter on TCP and UDP 514
 | File | Purpose | Install? |
 |---|---|---|
 | `05-esxi-listener.conf` | Opens UDP and TCP 514 listeners with a larger queue | Yes, unless Microsoft's installer already loaded the listeners |
-| `15-esxi-custom-partition.conf` | Writes all network syslog to `/data/syslog/exsivmware/<host>/<date>.log` | Yes, for a single folder for all ESXi traffic |
+| `15-esxi-custom-partition.conf` | Writes all network syslog to `/data/syslog/esxi/<host>/<date>.log` | Yes, for a single folder for all ESXi traffic |
 | `../rsyslog-per-host/15-esxi-per-host.conf` | Per-host folders, limited to ESXi and vCenter IPs | Instead of `15-esxi-custom-partition.conf`, not with it |
 | `20-drop-remote-local.conf.alternative` | Drops network messages after AMA, no local copy | Only if you do not want local copies. Not with `15-` |
 
@@ -34,7 +34,7 @@ sudo ./install-forwarder.sh
 The installer:
 
 1. installs rsyslog and enables it
-2. creates `/data/syslog/exsivmware` with the right owner (`syslog:adm` on Ubuntu/Debian, `root` on RHEL) and the AppArmor or SELinux setting
+2. creates `/data/syslog/esxi` with the right owner (`syslog:adm` on Ubuntu/Debian, `root` on RHEL) and the AppArmor or SELinux setting
 3. installs `05-esxi-listener.conf` and `15-esxi-custom-partition.conf`
 4. adds the daily cleanup job to cron (see Step 6)
 5. opens 514 in ufw or firewalld, if either is active
@@ -134,12 +134,12 @@ To check it works:
 ```bash
 cat /etc/cron.d/esxi-log-cleanup
 sudo /opt/esxi-forwarder/cleanup-old-logs.sh 30    # run now
-ls -R /data/syslog/exsivmware | head
+ls -R /data/syslog/esxi | head
 ```
 
 Logrotate is not needed. rsyslog already writes one file per host per day, and the date is in the filename, so cron handles the rotation and expiry.
 
-Keep this job pointing at `/data/syslog/exsivmware`. It works on that path only, so it does not touch the FortiGate or other folders in `/data/syslog/`.
+Keep this job pointing at `/data/syslog/esxi`. It works on that path only, so it does not touch the FortiGate or other folders in `/data/syslog/`.
 
 ## Step 7: Verify
 
@@ -148,8 +148,8 @@ On the forwarder:
 ```bash
 sudo tcpdump -i any port 514 -A -c 20          # messages arriving from ESXi and vCenter
 sudo tcpdump -i any port 28330 -A -c 20        # rsyslog handing messages to AMA
-ls -R /data/syslog/exsivmware | head           # one folder per device
-tail -n 5 /data/syslog/exsivmware/*/$(date +%F).log
+ls -R /data/syslog/esxi | head           # one folder per device
+tail -n 5 /data/syslog/esxi/*/$(date +%F).log
 ```
 
 In Sentinel, run:
@@ -165,7 +165,7 @@ Every ESXi host and the vCenter should appear. A device name that appears twice 
 
 ## Naming note
 
-The folder name comes from the device's hostname. If one host sends `VMBPESXI01` and another path sends `VMBPESXI01.vitasoy.com`, you get two folders for one host. Pick one of these:
+The folder name comes from the device's hostname. If one host sends `esxi-01` and another path sends `esxi-01.example.com`, you get two folders for one host. Pick one of these:
 
 - Keep `%HOSTNAME%` and make sure every host sends the same form.
 - Switch the folder key to the sender IP. In `15-esxi-per-host.conf`, change `dynaFile="EsxiPerHost"` to `dynaFile="EsxiPerIp"`. The IP does not change when a hostname does.
