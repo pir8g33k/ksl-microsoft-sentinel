@@ -1,67 +1,78 @@
 # ESXi authentication and audit logs: validation checklist
 
-Use this checklist with the infrastructure team to confirm that ESXi hosts write logon and audit events and send them to the forwarder. Run it on one host first, then repeat it on the others.
+Use this checklist to confirm that an ESXi host writes logon and audit events and that they reach Microsoft Sentinel. Every step below uses the Host Client, vSphere Client or the Azure portal. No SSH, ESXi Shell or command line is needed.
 
-## Before you start
+## What you need
 
-- SSH access to one ESXi host, and access to vCenter.
-- A test account on the host. Do not use a real administrator account.
-- A change window if SSH or the ESXi Shell has to be enabled. Turn both off again at the end.
+- Access to the Host Client (`https://<host-name>/ui`) or vSphere Client for the test host.
+- Read access to the Log Analytics workspace `<workspace-name>` in the Azure portal.
+- A test account on the host with no administrator rights, and its password.
+
+## Hosts in scope
+
+Add one row per host you want to check.
+
+## How the check works
+
+One failed login has to pass through three places. The checklist tests each one in order:
+
+1. **The ESXi host** writes the event to its own log. Steps 1 to 4 check this.
+2. **The forwarder** receives the event from the host and writes it to disk. Step 5 checks this.
+3. **Microsoft Sentinel** receives the event in the `Syslog` table and the `ESXiEvents` parser recognises it. Step 6 checks this.
+
+If all six steps pass, the host generates the log, the forwarder receives it, and Sentinel stores and parses it. The detection rules can only fire on events that get through all three.
 
 ## Checks
 
 ### 1. Syslog target
 
-On the host:
+**Why:** confirms the host sends its logs to the forwarder. If this is wrong, nothing reaches the forwarder, so the later steps can't pass.
 
-```
-esxcli system syslog config get
-```
+In the Host Client, go to **Host > Manage > System > Advanced settings** and find `Syslog.global.logHost`.
 
-Expected: `Remote Host` is `tcp://<forwarder-ip>:514`. If it isn't, follow Step 4 of `DEPLOYMENT.md`.
+Pass: the value is `tcp://<forwarder-ip>:514`.
 
-### 2. Syslog firewall ruleset
+If it isn't, set it to `tcp://<forwarder-ip>:514` in the same place, enable the **syslog** firewall rule in step 2, and tell the forwarder owner before retrying.
 
-```
-esxcli network firewall ruleset list -r syslog
-```
+### 2. Firewall rule
 
-Expected: `Enabled` is `true`.
+**Why:** confirms the host is allowed to send syslog traffic out. A disabled rule blocks the traffic even when the target is correct.
 
-### 3. Logger levels
+In the Host Client, go to **Networking > Firewall rules**.
 
-```
-esxcli system syslog config logger list
-```
+Pass: the **syslog** rule is enabled.
 
-Expected: `hostd`, `vmauthd` and `shell` are present at `info` or lower. A level of `warning` or `error` drops logon events. Change a level only after the infrastructure team approves it.
+### 3. Create one failed login
 
-### 4. Generate a failed login and check the host's own logs
+**Why:** creates one known event to test with. The later steps search for it, so the time and account are recorded.
 
-In the Host Client, try to log in with the test account and a wrong password. Then on the host, search both logs:
+Sign out of the Host Client. Try to sign in with the test account and a wrong password, once. Repeated failures can lock the account, so keep it to one attempt.
 
-```
-grep -i -E "password|login|authentic|fail" /var/log/vmauthd.log | tail -n 20
-grep -i -E "password|login|authentic|fail" /var/log/hostd.log | tail -n 20
-```
+Note the time you made the attempt.
 
-Expected: at least one line for the failed attempt. Record the exact wording. If the file names are different on this build, run `ls /var/log/` and search the files that match.
+### 4. Check the host's own logs
 
-If the attempt is missing from both logs, the host isn't writing authentication events. Stop here and raise it with the VMware team.
+**Why:** confirms the host writes authentication events locally. If this fails, the problem is on the ESXi host, and nothing downstream can work.
 
-### 5. Confirm the forwarder receives it
+Sign in to the Host Client as an administrator. Go to **Monitor > Logs** (in vSphere Client, use the host's **Monitor** tab and the system logs view). Search for `password`, `login`, `authentic` or `fail`, and look at entries from the time of the attempt.
 
-On the forwarder:
+Pass: at least one entry for the failed attempt. Record its exact wording.
 
-```
-sudo tcpdump -i any port 514 -A -c 100 | grep -i -E "password|login|authentic|fail"
-```
+Fail: no entry at that time. The host isn't writing authentication events. Raise it with the VMware team, and attach the Host Client screenshot.
 
-Expected: the same wording as step 4. Repeat the failed login if nothing appears.
+### 5. Check the forwarder
 
-### 6. Confirm Sentinel receives it
+**Why:** confirms the host's messages reach the forwarder and are written to disk. If the host has the event but the forwarder doesn't, the problem is on the network or the forwarder.
 
-In **Logs**:
+Ask the forwarder owner to open the folder for this host on the forwarder, `/data/syslog/esxi/<host>/`, and look for the same wording in today's file named `<YYYY-MM-DD>.log`. If the forwarder still uses the older folder name, it is `/data/syslog/exsivmware/<host>/`. Confirm the path with the forwarder owner first.
+
+Pass: the entry is there. If it is missing from the forwarder but present on the host, the problem is between the host and the forwarder.
+
+### 6. Check Sentinel in the Azure portal
+
+**Why:** confirms the event reaches the workspace. The `Syslog` query checks ingestion. The `ESXiEvents` query checks that the parser recognises it as a logon failure, which the detection rules depend on.
+
+Open the workspace, go to **Logs**, and run:
 
 ```kql
 Syslog
@@ -70,23 +81,40 @@ Syslog
 | project TimeGenerated, Computer, Facility, ProcessName, SyslogMessage
 ```
 
-Expected: the event appears within a few minutes.
+Pass: the entry appears within a few minutes of the attempt.
 
-### 7. Clean up
+Once `ESXiEvents` is deployed, also run:
 
-Disable SSH and the ESXi Shell if you enabled them. Remove or lock the test account.
+```kql
+ESXiEvents(1h)
+| where DvcHostname == "<host-name>"
+| summarize Events = count() by EventType
+```
+
+Pass: the failed login is classed as `LogonFailure`, not `Other`.
 
 ## Results
 
 | Check | Expected | Result | Notes |
 | --- | --- | --- | --- |
 | 1. Syslog target | `tcp://<forwarder-ip>:514` | | |
-| 2. Firewall ruleset | `Enabled` is `true` | | |
-| 3. Logger levels | `hostd`, `vmauthd`, `shell` at `info` or lower | | |
-| 4. Host logs | Failed-login line in `vmauthd.log` or `hostd.log` | | |
-| 5. Forwarder | Same line in tcpdump | | |
-| 6. Sentinel | Event in the `Syslog` query | | |
+| 2. Firewall rule | syslog enabled | | |
+| 3. Failed login made | One attempt at a known time | | |
+| 4. Host logs | Entry for the attempt, with its wording | | |
+| 5. Forwarder | Same wording in the host's folder | | |
+| 6. Sentinel | Entry in the Syslog query, and `LogonFailure` in ESXiEvents | | |
 
 ## What to send back
 
-Send the results table, the exact text of the failed-login lines from step 4, and the output of the Sentinel query from step 6.
+Send the results table, the exact wording from step 4, and the Sentinel query results from step 6. If step 4 fails, attach the screenshot.
+
+## Optional: command-line checks
+
+Use these only if a step above fails and the VMware team asks for more detail. They need SSH or the ESXi Shell, so they are not part of the standard check.
+
+- `esxcli system syslog config get` shows the log target.
+- `esxcli system syslog config logger list` shows the logger levels for `hostd`, `vmauthd` and `shell`. A level of `warning` or `error` drops logon events. Change a level only with the infrastructure team's approval.
+
+### SSH and the ESXi Shell
+
+Keep SSH and the ESXi Shell disabled by default. The steps above don't need them. If the VMware team enables either one for the optional checks, disable it again afterwards and record the change in the results table.
