@@ -11,7 +11,7 @@ There is no ESXi-specific table. Everything lands in `Syslog`; `ESXiEvents` is a
 | Step | What | Files |
 | --- | --- | --- |
 | 1 | Deploy the parser, rules and hunting queries | `Package/` |
-| 2 | Build the Linux syslog forwarder (ESXi logs kept on `/data/syslog/exsivmware`) | `Forwarder/` |
+| 2 | Build the Linux syslog forwarder (ESXi logs kept on `/data/syslog/esxi`) | `Forwarder/` |
 | 3 | Create and associate the DCR | `DCR/` |
 | 4 | Configure syslog on the ESXi hosts | `ESXi/` |
 | 5 | Confirm which hosts the parser sees | `Watchlists/` |
@@ -60,11 +60,11 @@ az deployment group create -g <sentinel-rg> --template-file Package/parser-VMwar
 The forwarder receives ESXi syslog on 514, hands every message to AMA, and keeps a local copy of the ESXi logs on a dedicated partition. ESXi logs never go to `/var/log/syslog` or `/var/log/messages`.
 
 ```
-/data/syslog/exsivmware/
-├── esx01.contoso.local/
+/data/syslog/esxi/
+├── esxi-01.example.com/
 │   ├── 2026-12-06.log.gz
 │   └── 2026-12-07.log
-└── esx02.contoso.local/
+└── esxi-02.example.com/
     └── 2026-12-07.log
 ```
 
@@ -80,7 +80,7 @@ sudo ./install-forwarder.sh --retention 60   # keep 60 days locally (default 30)
 The script:
 
 1. installs rsyslog;
-2. creates `/data/syslog/exsivmware` owned by the rsyslog user (`syslog:adm` on Ubuntu/Debian, `root` on RHEL), allows writes there in the rsyslogd AppArmor profile (Ubuntu) or labels it `var_log_t` for SELinux (RHEL);
+2. creates `/data/syslog/esxi` owned by the rsyslog user (`syslog:adm` on Ubuntu/Debian, `root` on RHEL), allows writes there in the rsyslogd AppArmor profile (Ubuntu) or labels it `var_log_t` for SELinux (RHEL);
 3. installs `rsyslog/05-esxi-listener.conf` (UDP and TCP 514 with a larger queue) and `rsyslog/15-esxi-custom-partition.conf`;
 4. installs `cleanup-old-logs.sh` as a daily cron job that gzips finished files and deletes them after the retention period;
 5. opens 514 in ufw or firewalld.
@@ -96,7 +96,7 @@ sudo wget -O Forwarder_AMA_installer.py https://raw.githubusercontent.com/Azure/
 | Order | File | What it does |
 | --- | --- | --- |
 | 1 | `10-azuremonitoragent-omfwd.conf` | Written by AMA when the DCR is associated (Step 3). Hands every message to AMA. |
-| 2 | `15-esxi-custom-partition.conf` | Writes messages from the network (the ESXi hosts) to `/data/syslog/exsivmware/<host>/<date>.log`, then stops processing them. |
+| 2 | `15-esxi-custom-partition.conf` | Writes messages from the network (the ESXi hosts) to `/data/syslog/esxi/<host>/<date>.log`, then stops processing them. |
 | 3 | `50-default.conf` | Distro defaults. Only the forwarder's own local logs reach it. |
 
 After Step 3, check with `ls /etc/rsyslog.d/` that the AMA file sorts before `15-`. If it does not, rename `15-esxi-custom-partition.conf` so it sorts after the AMA file, then `sudo systemctl restart rsyslog`. Otherwise ESXi logs are written to `/data` but never reach Sentinel.
@@ -134,8 +134,8 @@ Each host needs `Syslog.global.logHost` pointing at the forwarder and the outbou
 **All hosts in vCenter (PowerCLI):**
 
 ```powershell
-./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter.contoso.local -LogHost "tcp://10.10.10.50:514" -WhatIf
-./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter.contoso.local -LogHost "tcp://10.10.10.50:514"
+./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter-01.example.com -LogHost "tcp://10.10.10.50:514" -WhatIf
+./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter-01.example.com -LogHost "tcp://10.10.10.50:514"
 ```
 
 The script sets the value, enables the ruleset, reloads syslog, sends a test message from each host and exports a CSV of the result. Run `ESXi/Get-EsxiSyslogStatus.ps1` weekly to catch hosts that drift after upgrades or rebuilds.
@@ -187,7 +187,7 @@ Syslog
 ```kusto
 Syslog
 | where TimeGenerated > ago(24h)
-| where Computer in~ ("esx01.contoso.local", "esx02.contoso.local")
+| where Computer in~ ("esxi-01.example.com", "esxi-02.example.com")
 | summarize Events = count() by Facility, SeverityLevel, ProcessName
 | order by Events desc
 ```

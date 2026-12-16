@@ -20,7 +20,7 @@ sudo ./Forwarder/install-forwarder.sh
 
 ```powershell
 # 4. ESXi hosts (all hosts in vCenter)
-./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter.contoso.local -LogHost "tcp://<forwarder-ip>:514"
+./ESXi/Set-EsxiSyslog.ps1 -VCenter vcenter-01.example.com -LogHost "tcp://<forwarder-ip>:514"
 ```
 
 Then verify with the queries in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#step-6-verify-ingestion) and enable the rules.
@@ -34,7 +34,7 @@ Then verify with the queries in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#step-6-v
 | [Analytic Rules](Analytic%20Rules) | 15 scheduled rules: root logins, brute force, SSH/shell/lockdown changes, password and account changes, execInstalledOnly, VM kill and mass power-off, logging tampering, unsigned VIBs, host gone silent |
 | [Hunting Queries](Hunting%20Queries) | 8 queries: root login baseline, new login sources, failed logins, shell history, remote access timeline, VM power activity, NFC transfers, log volume |
 | [DCR](DCR) | ARM templates for the data collection rule and the AMA install plus association, and a deploy script |
-| [Forwarder](Forwarder) | rsyslog listener, rule that keeps ESXi logs on `/data/syslog/exsivmware/<host>/<date>.log` instead of `/var/log`, housekeeping job, install script (AppArmor/SELinux handled) |
+| [Forwarder](Forwarder) | rsyslog listener, rule that keeps ESXi logs on `/data/syslog/esxi/<host>/<date>.log` instead of `/var/log`, housekeeping job, install script (AppArmor/SELinux handled) |
 | [ESXi](ESXi) | PowerCLI scripts to configure and audit every host, and an esxcli script for one host |
 | [Watchlists](Watchlists) | Optional `ESXiHosts` watchlist template |
 | [Package](Package) | ARM templates built from the YAML: `mainTemplate.json`, or `parser.json`, `analyticRules.json`, `huntingQueries.json` separately, plus the optional `parser-VMwareESXi.json` |

@@ -3,11 +3,11 @@
 #
 # What it does
 #   1. Installs and enables rsyslog
-#   2. Prepares the custom log partition: /data/syslog/exsivmware
+#   2. Prepares the custom log partition: /data/syslog/esxi
 #      (ownership, AppArmor on Ubuntu/Debian, SELinux label on RHEL)
 #   3. Installs the rsyslog config:
 #        05-esxi-listener.conf          UDP/TCP 514 listeners
-#        15-esxi-custom-partition.conf  ESXi logs -> /data/syslog/exsivmware/<host>/<date>.log,
+#        15-esxi-custom-partition.conf  ESXi logs -> /data/syslog/esxi/<host>/<date>.log,
 #                                       never /var/log/syslog or /var/log/messages
 #   4. Installs daily housekeeping (gzip + 30-day expiry) in /etc/cron.d
 #   5. Opens 514/tcp and 514/udp in ufw or firewalld if either is active
@@ -25,7 +25,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA_MOUNT="/data"
-LOG_ROOT="/data/syslog/exsivmware"
+LOG_ROOT="/data/syslog/esxi"
 ALLOW_ROOTFS=false
 RETENTION=30
 

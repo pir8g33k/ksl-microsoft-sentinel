@@ -9,7 +9,7 @@
     rebuilds can reset these settings.
 
 .EXAMPLE
-    ./Get-EsxiSyslogStatus.ps1 -VCenter vcenter.contoso.local -ExpectedLogHost "tcp://10.10.10.50:514"
+    ./Get-EsxiSyslogStatus.ps1 -VCenter vcenter-01.example.com -ExpectedLogHost "tcp://10.10.10.50:514"
 #>
 param(
     [Parameter(Mandatory)] [string] $VCenter,

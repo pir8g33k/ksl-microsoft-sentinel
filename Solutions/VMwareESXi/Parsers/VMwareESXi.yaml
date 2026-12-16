@@ -30,7 +30,7 @@ Description: |
   Installing the Microsoft Content hub solution after this function overwrites it with
   Microsoft's version (and the other way round). Both read the Syslog table.
 FunctionQuery: |
-  let ManualHosts = dynamic([]); // optional: dynamic(["esx01.contoso.local", "esx02.contoso.local"])
+  let ManualHosts = dynamic([]); // optional: dynamic(["esxi-01.example.com", "esxi-02.example.com"])
   let ESXiProcesses = dynamic(["hostd", "vpxa", "vmkernel", "vobd", "vmkwarning", "hostd-probe", "vpxd-main", "fdm"]);
   let WatchlistHosts = union isfuzzy=true
       (datatable(Host: string)[]),

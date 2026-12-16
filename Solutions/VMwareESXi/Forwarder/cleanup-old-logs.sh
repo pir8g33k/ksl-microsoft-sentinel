@@ -9,7 +9,7 @@
 set -euo pipefail
 
 DAYS="${1:-30}"
-LOG_ROOT="/data/syslog/exsivmware"
+LOG_ROOT="/data/syslog/esxi"
 TODAY="$(date +%F)"
 
 [[ -d "$LOG_ROOT" ]] || exit 0

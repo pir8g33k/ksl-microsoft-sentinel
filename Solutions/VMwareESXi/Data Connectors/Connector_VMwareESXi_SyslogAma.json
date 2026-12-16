@@ -85,7 +85,7 @@
     },
     {
       "title": "2. Build the Linux syslog forwarder",
-      "description": "On the forwarder (with the log partition mounted on **/data**) run **Forwarder/install-forwarder.sh**. It sets up the 514 listeners, keeps ESXi logs on **/data/syslog/exsivmware/<host>/<date>.log** instead of /var/log/syslog, and installs the housekeeping job. Alternatively run Microsoft's installer for the listeners only:",
+      "description": "On the forwarder (with the log partition mounted on **/data**) run **Forwarder/install-forwarder.sh**. It sets up the 514 listeners, keeps ESXi logs on **/data/syslog/esxi/<host>/<date>.log** instead of /var/log/syslog, and installs the housekeeping job. Alternatively run Microsoft's installer for the listeners only:",
       "instructions": [
         {
           "parameters": {

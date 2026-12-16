@@ -18,8 +18,8 @@
     Optional. Limit to the hosts in one cluster.
 
 .EXAMPLE
-    ./Set-EsxiSyslog.ps1 -VCenter vcenter.contoso.local -LogHost "tcp://10.10.10.50:514" -WhatIf
-    ./Set-EsxiSyslog.ps1 -VCenter vcenter.contoso.local -LogHost "tcp://10.10.10.50:514" -Cluster Prod-01
+    ./Set-EsxiSyslog.ps1 -VCenter vcenter-01.example.com -LogHost "tcp://10.10.10.50:514" -WhatIf
+    ./Set-EsxiSyslog.ps1 -VCenter vcenter-01.example.com -LogHost "tcp://10.10.10.50:514" -Cluster Prod-01
 
 .NOTES
     Requires VMware PowerCLI (Install-Module VMware.PowerCLI -Scope CurrentUser).
