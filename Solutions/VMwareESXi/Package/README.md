@@ -38,3 +38,29 @@ Use `enableRules=false` the first time so you can tune rule thresholds before th
 
 - In the Azure portal, open the resource group and check **Deployments** for failures.
 - In Microsoft Sentinel, check **Analytics** for the rule count and **Logs** for `ESXiEvents()`.
+
+## Deploy the parser
+
+Deploy the parser to an existing Sentinel workspace. Run these from the repo root.
+
+| Field | Value |
+| --- | --- |
+| Tenant ID | `<tenant-id>` |
+| Resource group | `<resource-group>` |
+| Workspace name | `<workspace-name>` |
+
+```
+python tools\build_package.py Solutions\VMwareESXi
+az login --tenant <tenant-id>
+az account show
+az deployment group create --resource-group <resource-group> --template-file Solutions\VMwareESXi\Package\parser.json --parameters workspace=<workspace-name>
+```
+
+Check the parameter name in `Package\parser.json`. If the template asks for the workspace ID instead of the name, use the workspace's resource ID.
+
+Confirm the resource group is in the subscription you intend to use:
+
+```
+az account set --subscription <subscription-id>
+az group exists --name <resource-group>
+```

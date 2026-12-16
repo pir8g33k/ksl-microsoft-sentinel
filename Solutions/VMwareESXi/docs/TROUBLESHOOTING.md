@@ -18,12 +18,13 @@ Work through the pipeline one hop at a time: ESXi to the forwarder, the forwarde
 | `ActorUsername` or `SrcIpAddr` empty on logins | Different login message format | Check `RawMessage` and add a pattern to the `_u1` to `_u4` or `SrcIpAddr` extracts |
 | Duplicate events | Same facility in a Syslog DCR and a CEF DCR, or two DCRs on one forwarder | Give each DCR its own facilities |
 | ESXi logs still appear in `/var/log/syslog` | `15-esxi-custom-partition.conf` not installed, or a file before it writes remote logs | `ls /etc/rsyslog.d/`; only AMA's file should sort before `15-` |
-| Nothing written to `/data/syslog/esxi` | AppArmor (Ubuntu) or SELinux (RHEL) blocks rsyslog, or wrong owner | Ubuntu: `sudo dmesg \| grep -i apparmor`, check `/etc/apparmor.d/local/usr.sbin.rsyslogd`; RHEL: `ls -Zd /data/syslog`, `sudo ausearch -m avc -ts recent`; owner must be the rsyslog user (`syslog` on Ubuntu) |
+| Nothing written to `/data/syslog/exsivmware` | AppArmor (Ubuntu) or SELinux (RHEL) blocks rsyslog, or wrong owner | Ubuntu: `sudo dmesg \| grep -i apparmor`, check `/etc/apparmor.d/local/usr.sbin.rsyslogd`; RHEL: `ls -Zd /data/syslog`, `sudo ausearch -m avc -ts recent`; owner must be the rsyslog user (`syslog` on Ubuntu) |
 | Files on `/data` but nothing in Sentinel | AMA's rsyslog file sorts after `15-esxi-custom-partition.conf`, so the `stop` runs first | Rename the ESXi file so it sorts after the AMA file, restart rsyslog, check port 28330 traffic |
 | `/data` full | Retention too long for the disk, or cleanup job not running | `df -h /data`; check `/etc/cron.d/esxi-log-cleanup`; run `/opt/esxi-forwarder/cleanup-old-logs.sh 14` |
 | Forwarder root disk full, AMA stopped | ESXi logs landing in `/var/log` | Install `15-esxi-custom-partition.conf` (or the drop-only alternative) |
 | No events after an ESXi upgrade or rebuild | logHost reset or ruleset disabled | Run `ESXi/Get-EsxiSyslogStatus.ps1`; enforce with Host Profiles |
 | *Host stopped sending logs* fires for hosts in maintenance | Expected | Suppress the rule for the maintenance window, or exclude decommissioned hosts in the query |
+| Logon or audit events missing: every `EventType` is `Other` and a text search for logons returns nothing | ESXi is not writing or forwarding authentication messages | Run [ESXI-HOST-CHECKLIST.md](ESXI-HOST-CHECKLIST.md) on one host |
 
 ## Useful commands on the forwarder
 
@@ -35,7 +36,7 @@ sudo tcpdump -i any port 28330 -A -c 20      # rsyslog -> AMA handoff
 logger -p local4.info -n 127.0.0.1 -P 514 --tcp "forwarder self-test"
 sudo rsyslogd -N1                             # validate rsyslog config
 ls /etc/rsyslog.d/                            # AMA file must sort before 15-esxi-custom-partition.conf
-ls -R /data/syslog/esxi | head          # one folder per ESXi host
+ls -R /data/syslog/exsivmware | head          # one folder per ESXi host
 df -h /data /var
 ```
 
