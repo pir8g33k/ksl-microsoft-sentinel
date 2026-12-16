@@ -1,0 +1,49 @@
+id: 6213e864-cb87-5bb4-a783-0ac139c9c8a5
+name: Imperva - Known attack tool or scanner user agent
+description: |
+  Detects requests whose user agent names a known attack or vulnerability scanning tool (sqlmap, Nikto, Nmap, Nuclei, WPScan, Acunetix and others). Includes requests Imperva let through, which shows how far the tool got.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595.002
+query: |
+  let ScannerAgents = dynamic(["sqlmap", "nikto", "nmap", "masscan", "zgrab", "nuclei", "wpscan", "dirbuster",
+      "gobuster", "feroxbuster", "ffuf", "acunetix", "netsparker", "nessus", "openvas", "havij", "w3af",
+      "whatweb", "commix", "xsstrike", "jaeles", "wfuzz", "arachni", "skipfish"]);
+  ImpervaWAFEvents()
+  | where isnotempty(HttpUserAgent) and HttpUserAgent has_any (ScannerAgents)
+  | extend Tool = tostring(extract(@"(?i)(sqlmap|nikto|nmap|masscan|zgrab|nuclei|wpscan|dirbuster|gobuster|feroxbuster|ffuf|acunetix|netsparker|nessus|openvas|havij|w3af|whatweb|commix|xsstrike|jaeles|wfuzz|arachni|skipfish)", 1, HttpUserAgent))
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Allowed = countif(EventResult == "Allowed"), Blocked = countif(EventResult == "Blocked"),
+      SampleUrls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 3)
+      by SrcIpAddr, SiteName, Tool
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

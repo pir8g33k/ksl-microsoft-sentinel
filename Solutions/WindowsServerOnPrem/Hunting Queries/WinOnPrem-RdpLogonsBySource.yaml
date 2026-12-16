@@ -1,0 +1,36 @@
+id: 629e4f10-5821-49b0-88ba-0d11243d5931
+name: Windows On-Prem - RDP logons by source and account
+description: |
+  Successful and failed Remote Desktop logons (logon type 10) to on-premises servers over 7 days, by source IP and account. Look for public IPs, unexpected admin accounts and servers that should never take RDP.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- InitialAccess
+- LateralMovement
+relevantTechniques:
+- T1021.001
+- T1133
+query: |
+  OnPremWindowsEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("LogonSuccess", "LogonFailure") and LogonType == 10
+  | summarize Success = countif(EventType == "LogonSuccess"), Failure = countif(EventType == "LogonFailure"),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, TargetAccount, IpAddress
+  | extend PublicSource = not(ipv4_is_private(IpAddress)) and isnotempty(IpAddress) and IpAddress != "-"
+  | order by PublicSource desc, Failure desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetAccount
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+version: 1.0.0

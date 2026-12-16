@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Installs the Azure Monitor Agent on a Windows server (Azure VM or Azure Arc machine) and associates it with a Windows events DCR. Deploy into the resource group that holds the server, once per server and DCR."
+  },
+  "parameters": {
+    "machineType": {
+      "type": "string",
+      "allowedValues": [ "AzureVM", "ArcServer" ],
+      "defaultValue": "ArcServer",
+      "metadata": { "description": "AzureVM for an Azure virtual machine, ArcServer for an on-premises or other-cloud machine onboarded to Azure Arc." }
+    },
+    "machineName": {
+      "type": "string",
+      "metadata": { "description": "Name of the Azure VM or Arc machine." }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "dataCollectionRuleId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the DCR (output of dcr-windows-security-xpath.json or dcr-windows-events-xpath.json)." }
+    },
+    "associationName": {
+      "type": "string",
+      "defaultValue": "[concat('dcra-', last(split(parameters('dataCollectionRuleId'), '/')))]"
+    }
+  },
+  "variables": {
+    "isArc": "[equals(parameters('machineType'), 'ArcServer')]"
+  },
+  "resources": [
+    {
+      "condition": "[variables('isArc')]",
+      "type": "Microsoft.HybridCompute/machines/extensions",
+      "apiVersion": "2022-12-27",
+      "name": "[concat(parameters('machineName'), '/AzureMonitorWindowsAgent')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "publisher": "Microsoft.Azure.Monitor",
+        "type": "AzureMonitorWindowsAgent",
+        "autoUpgradeMinorVersion": true,
+        "enableAutomaticUpgrade": true
+      }
+    },
+    {
+      "condition": "[not(variables('isArc'))]",
+      "type": "Microsoft.Compute/virtualMachines/extensions",
+      "apiVersion": "2023-03-01",
+      "name": "[concat(parameters('machineName'), '/AzureMonitorWindowsAgent')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "publisher": "Microsoft.Azure.Monitor",
+        "type": "AzureMonitorWindowsAgent",
+        "typeHandlerVersion": "1.0",
+        "autoUpgradeMinorVersion": true,
+        "enableAutomaticUpgrade": true
+      }
+    },
+    {
+      "condition": "[variables('isArc')]",
+      "type": "Microsoft.Insights/dataCollectionRuleAssociations",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('associationName')]",
+      "scope": "[format('Microsoft.HybridCompute/machines/{0}', parameters('machineName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.HybridCompute/machines/extensions', parameters('machineName'), 'AzureMonitorWindowsAgent')]"
+      ],
+      "properties": {
+        "dataCollectionRuleId": "[parameters('dataCollectionRuleId')]"
+      }
+    },
+    {
+      "condition": "[not(variables('isArc'))]",
+      "type": "Microsoft.Insights/dataCollectionRuleAssociations",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('associationName')]",
+      "scope": "[format('Microsoft.Compute/virtualMachines/{0}', parameters('machineName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Compute/virtualMachines/extensions', parameters('machineName'), 'AzureMonitorWindowsAgent')]"
+      ],
+      "properties": {
+        "dataCollectionRuleId": "[parameters('dataCollectionRuleId')]"
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+id: 8612e2b2-f627-4f9f-8a78-292d10b1888f
+name: Linux On-Prem - Server still alive but stopped sending Syslog
+description: |
+  Detects an on-premises Linux server whose Azure Monitor Agent is still sending heartbeats but whose Syslog stopped for 2 hours after data in the last day. rsyslog stopped, its AMA forwarding config was removed, or the DCR association was deleted.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+  - Heartbeat
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: |
+  let Silence = 2h;
+  let Alive = Heartbeat
+      | where TimeGenerated > ago(30m)
+      | where ResourceProvider =~ "Microsoft.HybridCompute" or ComputerEnvironment == "Non-Azure"
+      | where Category == "Azure Monitor Agent" and OSType == "Linux"
+      | distinct Computer;
+  OnPremLinuxSyslog()
+  | summarize LastSyslog = max(TimeGenerated) by Computer
+  | where LastSyslog < ago(Silence)
+  | join kind=inner Alive on Computer
+  | project Computer, LastSyslog, SilentFor = now() - LastSyslog
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
+kind: Scheduled

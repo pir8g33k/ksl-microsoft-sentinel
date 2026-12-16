@@ -1,0 +1,38 @@
+id: e1c62a9a-da2e-4952-ba6b-11d06bb8121b
+name: "Windows DNS - NXDOMAIN storm from one client (DGA)"
+description: |
+  Detects one client receiving 100 or more NXDOMAIN answers for 50 or more different domains within an hour. Malware with a domain generation algorithm tries many random names until one resolves; misconfigured software can look similar, so review the sample names.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1568.002
+query: |
+  let NxThreshold = 100;
+  let DomainThreshold = 50;
+  WindowsDnsEvents
+  | where Kind == "Query" and ResultCode == "NXDOMAIN"
+  | where SrcIpAddr !in ("127.0.0.1", "::1")
+  | summarize NxDomains = count(), DistinctDomains = dcount(ParentDomain), Samples = make_set(QueryName, 10),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by DnsServer, SrcIpAddr
+  | where NxDomains >= NxThreshold and DistinctDomains >= DomainThreshold
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

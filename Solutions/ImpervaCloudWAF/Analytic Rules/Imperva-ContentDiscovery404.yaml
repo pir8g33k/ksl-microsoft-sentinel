@@ -1,0 +1,49 @@
+id: 90462d90-e3e6-5e97-94b7-e0a162d55b32
+name: Imperva - Content discovery (high rate of 404 responses from one source)
+description: |
+  Detects a source that received 300 or more HTTP 404 responses for 100 or more distinct URLs on one site within an hour: directory and file brute forcing with a wordlist. Needs access logs enabled.
+severity: Low
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1595.003
+- T1083
+query: |
+  let NotFoundThreshold = 300;
+  let DistinctUrlThreshold = 100;
+  ImpervaWAFEvents()
+  | where HttpStatusCode == 404
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), NotFound = count(),
+      DistinctUrls = dcount(Url), SampleUrls = make_set(Url, 15), UserAgents = make_set(HttpUserAgent, 5)
+      by SrcIpAddr, SiteName
+  | where NotFound >= NotFoundThreshold and DistinctUrls >= DistinctUrlThreshold
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,14 @@
+{
+  "Name": "ImpervaWAFPush",
+  "Author": "James Eduard - ksl-microsoft-sentinel",
+  "Logo": "<img src=\"https://raw.githubusercontent.com/Azure/Azure-Sentinel/master/Logos/Imperva.svg\" width=\"75px\" height=\"75px\">",
+  "Description": "Imperva Cloud WAF (Push): Azure-only CCF push connector fed by an Azure Function worker. Companion content (parser, analytic rules, hunting queries) lives in the ksl-microsoft-sentinel ImpervaCloudWAF solution.",
+  "Data Connectors": [
+    "Data Connectors/ImpervaWAFPush_ccf/connectorDefinition.json"
+  ],
+  "BasePath": "<path to your Azure-Sentinel fork>/Solutions/ImpervaWAFPush",
+  "Version": "1.0.0",
+  "Metadata": "SolutionMetadata.json",
+  "TemplateSpec": true,
+  "Is1PConnector": false
+}

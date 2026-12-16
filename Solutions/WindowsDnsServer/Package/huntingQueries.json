@@ -1,0 +1,217 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsDnsServer hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/d51cc6f2-48b1-4575-a479-9e8a353c777c')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Queries to frequently abused top-level domains",
+        "query": "let SuspiciousTlds = dynamic([\"zip\", \"mov\", \"top\", \"xyz\", \"tk\", \"gq\", \"ml\", \"cf\", \"ga\", \"click\", \"country\", \"support\", \"work\", \"rest\"]);\nWindowsDnsEvents\n| where TimeGenerated > ago(7d) and Kind == \"Query\" and ResultCode == \"NOERROR\"\n| extend Tld = tostring(split(QueryName, \".\")[-1])\n| where Tld in (SuspiciousTlds)\n| summarize Queries = count(), Clients = dcount(SrcIpAddr), SampleClients = make_set(SrcIpAddr, 10),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), DnsServer = take_any(DnsServer) by ParentDomain, Tld\n| order by Clients asc, Queries desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Resolved queries in 7 days to top-level domains that are often used for phishing and malware because they are cheap or free to register. Edit the list for your region and business."
+          },
+          {
+            "name": "tactics",
+            "value": "CommandAndControl,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1071,T1566"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/be40a36f-3a28-4324-bec0-2ef04121b604')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Unusually long query names",
+        "query": "WindowsDnsEvents\n| where TimeGenerated > ago(1d) and Kind == \"Query\"\n| mv-apply Label = split(QueryName, \".\") to typeof(string) on (summarize LongestLabel = max(strlen(Label)))\n| where strlen(QueryName) > 100 or LongestLabel > 50\n| summarize Queries = count(), Samples = make_set(QueryName, 5), FirstSeen = min(TimeGenerated)\n    by DnsServer, SrcIpAddr, ParentDomain\n| order by Queries desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Queries in 24 hours with names longer than 100 characters or a single label longer than 50 characters. Encoded payloads produce long names even when the volume is too low for the tunneling rule."
+          },
+          {
+            "name": "tactics",
+            "value": "CommandAndControl,Exfiltration"
+          },
+          {
+            "name": "techniques",
+            "value": "T1071,T1132"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/11e6211c-c122-4450-94ee-f99e7eaf54fa')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Manually created or deleted records",
+        "query": "WindowsDnsEvents\n| where TimeGenerated > ago(7d) and Kind == \"Audit\" and EventID in (515, 516)\n| summarize Changes = count(), Actions = make_set(EventID, 2), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DnsServer, Zone, RecordName, RecordType\n| order by LastSeen desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Records created (515) or deleted (516) outside dynamic update in 7 days, by zone and name. In AD-integrated zones these come from administrators or tools such as Powermad and dnstool; compare them with change tickets."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence,CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1557,T1565"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/4108c82c-95c2-4ebd-a4cd-af9d3c493b46')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Domains resolved for the first time in 14 days",
+        "query": "let Baseline = WindowsDnsEvents\n    | where TimeGenerated between (ago(15d) .. ago(1d)) and Kind == \"Query\" and ResultCode == \"NOERROR\"\n    | distinct ParentDomain;\nWindowsDnsEvents\n| where TimeGenerated > ago(1d) and Kind == \"Query\" and ResultCode == \"NOERROR\"\n| join kind=leftanti Baseline on ParentDomain\n| summarize Queries = count(), Clients = dcount(SrcIpAddr), SampleClients = make_set(SrcIpAddr, 5),\n    Names = make_set(QueryName, 5), FirstSeen = min(TimeGenerated), DnsServer = take_any(DnsServer) by ParentDomain\n| where Clients <= 3\n| order by FirstSeen desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Parent domains resolved successfully in the last 24 hours that no client resolved in the previous 14 days, with the clients that asked. Newly seen domains are a strong lead for phishing and C2 when only one or two clients query them."
+          },
+          {
+            "name": "tactics",
+            "value": "CommandAndControl,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1071,T1566"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/04290639-84f6-4caa-af49-cff927de9809')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Record and zone changes timeline",
+        "query": "WindowsDnsEvents\n| where TimeGenerated > ago(7d) and Kind == \"Audit\"\n| project TimeGenerated, DnsServer, EventID, RecordType, RecordName, Zone, UpdateSource, Description\n| order by TimeGenerated desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "All DNS audit changes in 7 days: zones, manual and dynamic record changes, forwarders, settings and policies. Use it during investigations and to baseline normal dynamic update sources."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence,DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1565,T1584"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/c7881548-ee87-4742-b888-c2e6268be8b1')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Top talking clients and domains",
+        "query": "WindowsDnsEvents\n| where TimeGenerated > ago(1d) and Kind == \"Query\"\n| summarize Queries = count(), Domains = dcount(ParentDomain), Failures = countif(ResultCode != \"NOERROR\"),\n    TopDomains = make_set(ParentDomain, 10) by DnsServer, SrcIpAddr\n| extend FailureRate = round(100.0 * Failures / Queries, 1)\n| top 50 by Queries desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Clients with the most queries in 24 hours, their distinct domains and share of failures. A sudden new top talker is worth a look, and the list helps choose exclusion filters."
+          },
+          {
+            "name": "tactics",
+            "value": "CommandAndControl"
+          },
+          {
+            "name": "techniques",
+            "value": "T1071"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/9253e1f2-c18c-4c43-9802-b414bac6afd0')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - TXT and NULL query volume by client",
+        "query": "WindowsDnsEvents\n| where TimeGenerated > ago(1d) and Kind == \"Query\"\n| where QueryTypeName in (\"TXT\", \"NULL\", \"ANY\")\n| summarize Queries = count(), Domains = dcount(ParentDomain), TopDomains = make_set(ParentDomain, 10),\n    Types = make_set(QueryTypeName, 3) by DnsServer, SrcIpAddr\n| where Queries > 50\n| order by Queries desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Clients sending many TXT, NULL or ANY queries in 24 hours. Mail servers and some security agents query TXT legitimately; workstations rarely do, and DNS tunneling relies on these types."
+          },
+          {
+            "name": "tactics",
+            "value": "CommandAndControl,Exfiltration"
+          },
+          {
+            "name": "techniques",
+            "value": "T1048,T1071"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/412b7113-87fe-4920-a284-fa2ce4f7bd36')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows DNS - Ingestion volume by DNS server and event type",
+        "query": "ASimDnsActivityLogs\n| where TimeGenerated > ago(7d)\n| summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3)\n    by DnsServer = tostring(split(_ResourceId, \"/\")[-1]), EventOriginalType\n| order by GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Billable GB and events per DNS server and analytical event type over 7 days. Use it before and after changing the exclusion filters; 256, 260, 261, 279 and 280 should be absent when the recommended filters are in place."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1499"
+          }
+        ]
+      }
+    }
+  ]
+}

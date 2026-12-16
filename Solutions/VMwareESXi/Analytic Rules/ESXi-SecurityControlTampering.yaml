@@ -1,0 +1,43 @@
+id: e80c0d56-77dd-5880-abb3-9f9a0a5e1393
+name: ESXi - Firewall or logging configuration changed from the shell
+description: |
+  Detects commands that disable the ESXi firewall or change the syslog configuration, run from the ESXi Shell or SSH. Attackers change logging to blind the SOC before acting.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.004
+- T1562.006
+query: |
+  ESXiEvents()
+  | where EventType == "ShellCommand"
+  | where (CommandLine has "esxcli" and CommandLine has "firewall" and CommandLine has "set" and CommandLine matches regex @"(?i)(-e|--enabled)[\s=]+(false|0)")
+      or (CommandLine has "esxcli" and CommandLine has "syslog" and CommandLine has_any ("set", "reset"))
+      or (CommandLine has "esxcli" and CommandLine has "auditrecords" and CommandLine has "disable")
+      or (CommandLine has "vmsyslogd" and CommandLine has_any ("kill", "stop"))
+  | summarize TimeGenerated = min(TimeGenerated), Commands = make_set(CommandLine, 10) by DvcHostname, ActorUsername
+  | extend CommandLine = tostring(Commands[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: CommandLine
+version: 1.0.0
+kind: Scheduled

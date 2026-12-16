@@ -1,0 +1,36 @@
+id: ca1f934b-ec63-5072-8446-55b060f701bf
+name: Imperva - Cloud WAF logs stopped arriving
+description: |
+  Detects an Imperva ingestion path (table) that received data in the last day but nothing for an hour. Imperva keeps undelivered logs for 48 hours only, so a broken collector, function, storage account or connector must be fixed before then or the logs are lost.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: |
+  let SilenceThreshold = 1h;
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(1d)
+  | summarize LastEvent = max(TimeGenerated), EventsLastDay = count() by SourceTable
+  | where LastEvent < ago(SilenceThreshold)
+  | extend MinutesSilent = datetime_diff('minute', now(), LastEvent)
+version: 1.0.0
+kind: Scheduled

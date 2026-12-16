@@ -1,0 +1,39 @@
+id: 2f2880bb-72db-5fbe-bdf2-4fabbc721fad
+name: ESXi - execInstalledOnly protection disabled
+description: |
+  Detects the execInstalledOnly kernel setting being set to FALSE. It blocks binaries that were not installed through a signed VIB. Ransomware operators turn it off so they can run their encryptor on the host.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: |
+  ESXiEvents()
+  | where Message contains "execInstalledOnly"
+  | where Message matches regex @"(?i)(-v|--value)[\s=]+(false|0)\b" or Message matches regex @"(?i)execInstalledOnly.{0,40}\b(false|disabled)\b"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 5), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Windows DNS Events via AMA query DCR: the AMA DNS extension (MicrosoftDnsAgent) reads the DNS analytical log and sends normalized events to ASimDnsActivityLogs. The filters EXCLUDE matching events (AND inside a filter, OR between filters). Defaults drop query-received (256), recursion (260, 261) and internal lookups (279, 280); every client query is still logged through its response (257, 258)."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-win-dns-queries"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Same region as the Log Analytics workspace." }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the Log Analytics workspace with Microsoft Sentinel." }
+    },
+    "filters": {
+      "type": "array",
+      "defaultValue": [
+        {
+          "FilterName": "Duplicates-and-internal",
+          "Rules": [ { "Field": "EventOriginalType", "FieldValues": [ "256", "279", "280" ] } ]
+        },
+        {
+          "FilterName": "Recursion",
+          "Rules": [ { "Field": "EventOriginalType", "FieldValues": [ "260", "261" ] } ]
+        }
+      ],
+      "metadata": { "description": "Exclusion filters. Fields: EventOriginalType, EventResultDetails, DvcIpAddr, DnsQuery (comma list, *. wildcards), DnsQueryTypeName. Add a DnsQuery filter for reviewed high-volume names only; never exclude internal zones." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Windows",
+      "properties": {
+        "description": "Windows DNS server queries for Microsoft Sentinel (ksl-microsoft-sentinel/WindowsDnsServer).",
+        "dataSources": {
+          "extensions": [
+            {
+              "name": "windowsDnsQueries",
+              "extensionName": "MicrosoftDnsAgent",
+              "streams": [ "Microsoft-ASimDnsActivityLogs" ],
+              "extensionSettings": {
+                "Filters": "[parameters('filters')]"
+              }
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]",
+              "workspaceId": "[reference(parameters('workspaceResourceId'), '2022-10-01').customerId]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Microsoft-ASimDnsActivityLogs" ],
+            "destinations": [ "sentinelWorkspace" ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}

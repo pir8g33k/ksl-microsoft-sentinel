@@ -1,0 +1,523 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsDnsServer analytic rules. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '6733bb59-ae69-451e-9634-53e3301df1ad')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - Wildcard, WPAD or ISATAP record created (ADIDNS abuse)",
+        "description": "Detects creation (515, 519) of a wildcard (*), wpad or isatap record. Any authenticated user can add records to AD-integrated zones by default; a wildcard catches every non-existent name and a wpad record can push a malicious proxy configuration to clients.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "WindowsDnsEvents\n| where Kind == \"Audit\" and EventID in (515, 519)\n| where RecordName in (\"*\", \"wpad\", \"isatap\") or RecordName startswith \"*.\" or RecordName startswith \"wpad.\" or RecordName startswith \"isatap.\"\n| project TimeGenerated, DnsServer, EventID, RecordType, RecordName, Zone, UpdateSource, Description\n| extend SrcIpAddr = UpdateSource",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "Collection"
+        ],
+        "techniques": [
+          "T1557",
+          "T1565"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e1c62a9a-da2e-4952-ba6b-11d06bb8121b')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - NXDOMAIN storm from one client (DGA)",
+        "description": "Detects one client receiving 100 or more NXDOMAIN answers for 50 or more different domains within an hour. Malware with a domain generation algorithm tries many random names until one resolves; misconfigured software can look similar, so review the sample names.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let NxThreshold = 100;\nlet DomainThreshold = 50;\nWindowsDnsEvents\n| where Kind == \"Query\" and ResultCode == \"NXDOMAIN\"\n| where SrcIpAddr !in (\"127.0.0.1\", \"::1\")\n| summarize NxDomains = count(), DistinctDomains = dcount(ParentDomain), Samples = make_set(QueryName, 10),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by DnsServer, SrcIpAddr\n| where NxDomains >= NxThreshold and DistinctDomains >= DomainThreshold",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1568"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '84e8d4e4-7992-4d14-892f-8f82b1759063')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - Forwarder, root hints, server setting or DNS policy changed",
+        "description": "Detects DNS server configuration changes that alter what every client resolves: forwarder reset (537), root hints (540, 556), server settings (541), listen addresses (557), delegation added (573) and DNS policies created or deleted (577-582). Suppress during approved change windows.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "WindowsDnsEvents\n| where Kind == \"Audit\"\n| where EventID in (537, 540, 541, 556, 557, 573, 577, 578, 579, 580, 581, 582)\n| project TimeGenerated, DnsServer, EventID, Description",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1562",
+          "T1584"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '4cb083d5-5447-4de5-8d69-e21b69cd6a32')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - DNS server stopped sending query logs",
+        "description": "Detects a DNS server whose agent still sends heartbeats but which has sent no DNS query events for an hour after sending them in the last day: the analytical log was disabled or filled, the DNS extension failed, or the DCR association was removed.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Silence = 1h;\nlet LastDns = ASimDnsActivityLogs\n    | where TimeGenerated > ago(1d)\n    | summarize LastQuery = max(TimeGenerated) by DnsServer = tostring(split(_ResourceId, \"/\")[-1]);\nHeartbeat\n| where TimeGenerated > ago(30m)\n| summarize LastHeartbeat = max(TimeGenerated) by DnsServer = tostring(split(_ResourceId, \"/\")[-1])\n| join kind=inner LastDns on DnsServer\n| where LastQuery < ago(Silence)\n| project DnsServer, LastHeartbeat, LastQuery, SilentFor = now() - LastQuery",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'f3677dcf-ebe0-4787-8a01-629c894d89d8')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - Query for a domain in threat intelligence",
+        "description": "Detects DNS queries whose name or parent domain matches an active domain indicator in Microsoft Sentinel threat intelligence (ThreatIntelIndicators). For workspaces on the legacy ThreatIntelligenceIndicator table, see docs/DETECTIONS.md.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n    | where IsActive and (isnull(ValidUntil) or ValidUntil > now())\n    | where ObservableKey == \"domain-name:value\"\n    | summarize arg_max(TimeGenerated, Confidence, Id) by Domain = tolower(ObservableValue);\nlet Recent = WindowsDnsEvents | where Kind == \"Query\" and TimeGenerated > ago(1h);\nunion\n    (Recent | extend Domain = QueryName | join kind=inner Indicators on Domain),\n    (Recent | extend Domain = ParentDomain | join kind=inner Indicators on Domain)\n| summarize Queries = count(), Clients = make_set(SrcIpAddr, 20), FirstSeen = min(TimeGenerated)\n    by DnsServer, Domain, IndicatorId = Id, Confidence\n| extend SrcIpAddr = tostring(Clients[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1071",
+          "T1566"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Domain"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '5f35374f-4d04-48ad-b5fc-358c86c05d20')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - DNS tunneling: many long, unique subdomains under one domain",
+        "description": "Detects one client sending 100 or more unique subdomains with an average length of 30 or more characters under the same parent domain within an hour. DNS tunneling tools (iodine, dnscat2, DNS-based C2) encode data into subdomain labels, often with TXT or NULL queries. Add CDNs and security vendors that use long hashed labels to AllowedDomains.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let UniqueSubdomainThreshold = 100;\nlet AvgLengthThreshold = 30;\nlet AllowedDomains = dynamic([\"in-addr.arpa\", \"ip6.arpa\"]);\nWindowsDnsEvents\n| where Kind == \"Query\" and isnotempty(Subdomain)\n| where ParentDomain !in (AllowedDomains)\n| summarize UniqueSubdomains = dcount(Subdomain), AvgLength = avg(strlen(Subdomain)),\n    QueryTypes = make_set(QueryTypeName, 10), Samples = make_set(QueryName, 5),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DnsServer, SrcIpAddr, ParentDomain\n| where UniqueSubdomains >= UniqueSubdomainThreshold and AvgLength >= AvgLengthThreshold",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1048",
+          "T1071"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "ParentDomain"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '191b9651-85c5-4c9c-82d7-265fc1284e31')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - Zone transfer requested by an unexpected client",
+        "description": "Detects AXFR (270) or IXFR (266) zone transfer requests received from a client that is not in AllowedSecondaries. A zone transfer dumps every record in the zone and is a common reconnaissance step.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let AllowedSecondaries = dynamic([\"10.0.0.11\", \"10.0.0.12\"]);\nWindowsDnsEvents\n| where Kind == \"Query\" and EventID in (266, 270)\n| where SrcIpAddr !in (AllowedSecondaries)\n| summarize Requests = count(), Zones = make_set(QueryName, 10), FirstSeen = min(TimeGenerated)\n    by DnsServer, SrcIpAddr, EventID",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1018",
+          "T1590"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '4fec5fe5-40c9-4db6-bd89-ed24138bd11c')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Windows DNS - Zone deleted or zone transfer or update setting changed",
+        "description": "Detects a DNS zone being deleted (513) or a zone setting change (514) that touches zone transfers or dynamic updates. Allowing transfers to any server exposes the whole zone; allowing nonsecure updates lets anyone register records.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "WindowsDnsEvents\n| where Kind == \"Audit\"\n| where EventID == 513 or (EventID == 514 and Description has_any (\"SecureSecondaries\", \"ZoneTransfer\", \"AllowUpdate\", \"Notify\"))\n| project TimeGenerated, DnsServer, EventID, Zone, Description",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1485",
+          "T1562"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DnsServer"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "Host"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "publisherId": "ksl-microsoft-sentinel",
+  "offerId": "imperva-waf-push",
+  "firstPublishDate": "2026-12-08",
+  "providers": [
+    "Imperva"
+  ],
+  "categories": {
+    "domains": [
+      "Security - Network"
+    ]
+  },
+  "support": {
+    "name": "Community",
+    "tier": "Community",
+    "link": "https://github.com/pir8g33k/ksl-microsoft-sentinel/issues"
+  }
+}

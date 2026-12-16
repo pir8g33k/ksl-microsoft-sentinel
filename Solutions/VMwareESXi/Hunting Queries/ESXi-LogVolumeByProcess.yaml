@@ -1,0 +1,23 @@
+id: e55e1ac7-8e0d-5db7-9f22-c4d02b23be45
+name: ESXi - Log volume by host and process
+description: |
+  Event count per host, process and severity over 24 hours. Use it to tune the DCR facilities and spot hosts that went quiet or became noisy.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.006
+query: |
+  ESXiEvents()
+  | where TimeGenerated > ago(24h)
+  | summarize Events = count() by DvcHostname, Process, Facility, EventSeverity
+  | order by Events desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0

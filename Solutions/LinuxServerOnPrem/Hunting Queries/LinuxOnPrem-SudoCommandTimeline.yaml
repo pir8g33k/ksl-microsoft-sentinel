@@ -1,0 +1,36 @@
+id: e20b62e5-5d90-4177-8498-e56f85a1449b
+name: Linux On-Prem - Sudo command timeline per user
+description: |
+  Lists every command run through sudo in the last day with the user, target user and server, and flags commands that user has not run in the previous 14 days. Use it to scope an investigation or review admin activity.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- PrivilegeEscalation
+- Execution
+relevantTechniques:
+- T1548.003
+- T1059.004
+query: |
+  let Known = OnPremLinuxSyslog()
+      | where TimeGenerated between (ago(15d) .. ago(1d))
+      | where EventType == "SudoCommand"
+      | distinct ActorUser, Command;
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(1d)
+  | where EventType == "SudoCommand"
+  | join kind=leftouter (Known | extend Seen = true) on ActorUser, Command
+  | extend NewForUser = isnull(Seen)
+  | project TimeGenerated, Computer, ActorUser, TargetUser, Command, NewForUser
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUser
+version: 1.0.0

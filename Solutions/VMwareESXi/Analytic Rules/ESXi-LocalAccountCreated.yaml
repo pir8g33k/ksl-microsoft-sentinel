@@ -1,0 +1,39 @@
+id: 94b93c3b-91ee-5f19-aa8c-fdb48e829ca0
+name: ESXi - Local account created
+description: |
+  Detects a new local account on an ESXi host, created with esxcli or through the host services. Local accounts are rarely needed when hosts are managed through vCenter.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1136.001
+query: |
+  ESXiEvents()
+  | where (EventType == "ShellCommand" and CommandLine has "esxcli" and CommandLine has "account" and CommandLine has "add")
+      or Message contains "Created user"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 5), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

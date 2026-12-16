@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "OnPremLinuxSyslog parser (KQL function) used by the rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/OnPremLinuxSyslog')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "OnPremLinuxSyslog - Syslog from on-premises Linux servers (Azure Arc)",
+        "query": "Syslog\n| where IncludeAzureVMs or _ResourceId has \"/providers/microsoft.hybridcompute/machines/\"\n| extend Proc = tolower(ProcessName)\n| extend EventType = case(\n    Proc in (\"sshd\", \"sshd-session\") and SyslogMessage startswith \"Accepted \", \"SshLogonSuccess\",\n    Proc in (\"sshd\", \"sshd-session\") and SyslogMessage matches regex @\"^Failed (password|publickey|keyboard-interactive|none) for \", \"SshLogonFailure\",\n    Proc in (\"sshd\", \"sshd-session\") and SyslogMessage startswith \"Invalid user \", \"SshInvalidUser\",\n    Proc == \"sudo\" and SyslogMessage has \"COMMAND=\", \"SudoCommand\",\n    Proc == \"sudo\" and SyslogMessage has \"incorrect password attempt\", \"SudoAuthFailure\",\n    Proc == \"su\" and SyslogMessage has \"session opened for user\", \"SuSession\",\n    Proc == \"useradd\" and SyslogMessage has \"new user: name=\", \"UserCreated\",\n    Proc == \"userdel\" and SyslogMessage has \"delete user\", \"UserDeleted\",\n    Proc in (\"usermod\", \"gpasswd\") and SyslogMessage has \" to group \", \"GroupMemberAdded\",   // usermod also logs \" to shadow group \"; ignored to avoid duplicates\n    Proc in (\"passwd\", \"chpasswd\") and SyslogMessage has \"password changed for\", \"PasswordChanged\",\n    Proc == \"crontab\" and SyslogMessage matches regex @\"\\) (REPLACE|DELETE|BEGIN EDIT) \\(\", \"CrontabChanged\",\n    (Proc == \"rsyslogd\" and SyslogMessage has \"exiting on signal\")\n      or (Proc == \"systemd\" and SyslogMessage has_any (\"Stopping System Logging Service\", \"Stopping Security Auditing Service\", \"Stopping Azure Monitor Agent\", \"Stopping rsyslog\", \"Stopping auditd\", \"Stopping azuremonitoragent\")), \"LoggingStopped\",\n    \"Other\")\n| extend\n    TargetUser = case(\n      EventType == \"SshLogonSuccess\", extract(@\"^Accepted \\S+ for (\\S+) from\", 1, SyslogMessage),\n      EventType == \"SshLogonFailure\", extract(@\" for (?:invalid user )?(\\S*) from \", 1, SyslogMessage),\n      EventType == \"SshInvalidUser\", extract(@\"^Invalid user (\\S*) from\", 1, SyslogMessage),\n      EventType == \"SudoCommand\", extract(@\"USER=(\\S+)\", 1, SyslogMessage),\n      EventType == \"SuSession\", extract(@\"session opened for user ([^\\s(]+)\", 1, SyslogMessage),\n      EventType == \"UserCreated\", extract(@\"new user: name=([^,\\s]+)\", 1, SyslogMessage),\n      EventType == \"UserDeleted\", extract(@\"delete user '([^']+)'\", 1, SyslogMessage),\n      EventType == \"GroupMemberAdded\", coalesce(extract(@\"add '([^']+)' to group\", 1, SyslogMessage), extract(@\"user (\\S+) added by\", 1, SyslogMessage)),\n      EventType == \"PasswordChanged\", extract(@\"password changed for (\\S+)\", 1, SyslogMessage),\n      EventType == \"CrontabChanged\", extract(@\"\\) (?:REPLACE|DELETE|BEGIN EDIT) \\(([^)]+)\\)\", 1, SyslogMessage),\n      \"\"),\n    ActorUser = case(\n      EventType in (\"SudoCommand\", \"SudoAuthFailure\"), extract(@\"^\\s*(\\S+) :\", 1, SyslogMessage),\n      EventType == \"SuSession\", extract(@\" by ([^\\s(]+)\", 1, SyslogMessage),\n      EventType == \"GroupMemberAdded\", extract(@\"added by (\\S+) to group\", 1, SyslogMessage),\n      EventType == \"CrontabChanged\", extract(@\"^\\(([^)]+)\\)\", 1, SyslogMessage),\n      \"\"),\n    SrcIp = iff(EventType startswith \"Ssh\", extract(@\" from (\\S+?)(?: port |$)\", 1, SyslogMessage), \"\"),\n    SrcPort = iff(EventType startswith \"Ssh\", extract(@\" port (\\d+)\", 1, SyslogMessage), \"\"),\n    AuthMethod = case(\n      EventType == \"SshLogonSuccess\", extract(@\"^Accepted (\\S+) for\", 1, SyslogMessage),\n      EventType == \"SshLogonFailure\", extract(@\"^Failed (\\S+) for\", 1, SyslogMessage),\n      \"\"),\n    GroupName = iff(EventType == \"GroupMemberAdded\", coalesce(extract(@\"to group '([^']+)'\", 1, SyslogMessage), extract(@\"to group (\\S+)\", 1, SyslogMessage)), \"\"),\n    Command = iff(EventType == \"SudoCommand\", extract(@\"COMMAND=(.*)$\", 1, SyslogMessage), \"\")\n| project TimeGenerated, Computer, ArcResourceId = _ResourceId, HostIP, Facility, SeverityLevel,\n    ProcessName, ProcessID, EventType, TargetUser, ActorUser, SrcIp, SrcPort, AuthMethod,\n    GroupName, Command, SyslogMessage\n",
+        "functionAlias": "OnPremLinuxSyslog",
+        "version": 2,
+        "functionParameters": "IncludeAzureVMs:bool = false"
+      }
+    }
+  ]
+}

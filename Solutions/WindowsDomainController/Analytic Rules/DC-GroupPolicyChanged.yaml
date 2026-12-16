@@ -1,0 +1,37 @@
+id: e8322b88-d016-4d0a-aa5c-28a77533d32f
+name: "AD DC - Group Policy object created, changed or deleted"
+description: |
+  Detects Group Policy containers being created (5137), modified (5136) or deleted (5141). One GPO change reaches every machine it applies to; attackers use it to push scheduled tasks, local admins or disabled defences. Suppress during approved change windows.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1484.001
+query: |
+  ADSecurityEvents
+  | where EventType in ("DirectoryObjectModified", "DirectoryObjectCreated", "DirectoryObjectDeleted")
+  | where ObjectClass == "groupPolicyContainer"
+  | summarize Changes = count(), Attributes = make_set(AttributeLDAPDisplayName, 10), Actions = make_set(EventType, 3),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, SubjectUserName, SubjectDomainName, ObjectDN
+  | extend GpoGuid = extract(@"(?i)CN=(\{[0-9a-f-]+\})", 1, ObjectDN), AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,74 @@
+id: 7e3c1a52-4b8d-4f6e-9a21-5d0c8b7f3e64
+Function:
+  Title: OnPremWindowsEvents - Security events from on-premises Windows Servers (Azure Arc)
+  Version: '1.0.0'
+  LastUpdated: '2026-12-08'
+Category: Microsoft Sentinel Parser
+FunctionName: OnPremWindowsEvents
+FunctionAlias: OnPremWindowsEvents
+Description: |
+  Returns SecurityEvent rows from on-premises Windows Servers that send through
+  Azure Arc and the Azure Monitor Agent, with a readable EventType for each
+  Event ID the analytic rules use.
+
+  Which rows count as on-premises
+  _ResourceId points to an Azure Arc machine (Microsoft.HybridCompute/machines).
+  Pass IncludeAzureVMs=true to return every SecurityEvent row instead, for example
+  in a workspace where Azure VMs and Arc servers share the same detections.
+
+  Output columns
+  TimeGenerated, Computer, ArcResourceId, EventID, EventType, Activity,
+  SubjectAccount, SubjectUserName, TargetAccount, TargetUserName, MemberName,
+  LogonType, LogonTypeName, IpAddress, WorkstationName, TargetServerName,
+  NewProcessName, CommandLine, ParentProcessName, ServiceName, ServiceFileName,
+  SubcategoryGuid, AuditPolicyChanges, Status, SubStatus
+
+  EventType values
+  LogonSuccess (4624), LogonFailure (4625), ExplicitCredentialLogon (4648),
+  SpecialPrivilegesAssigned (4672), ProcessCreated (4688), ServiceInstalled (4697),
+  ScheduledTaskCreated (4698), AuditPolicyChanged (4719), UserCreated (4720),
+  UserEnabled (4722), PasswordReset (4724), UserDisabled (4725), UserDeleted (4726),
+  UserChanged (4738), PrivilegedGroupMemberAdded (4728, 4732, 4756),
+  AccountLockedOut (4740), SecurityLogCleared (1102), Other
+FunctionParams:
+- Name: IncludeAzureVMs
+  Type: bool
+  Default: 'false'
+FunctionQuery: |
+  SecurityEvent
+  | where IncludeAzureVMs or _ResourceId has "/providers/microsoft.hybridcompute/machines/"
+  | extend EventType = case(
+      EventID == 4624, "LogonSuccess",
+      EventID == 4625, "LogonFailure",
+      EventID == 4648, "ExplicitCredentialLogon",
+      EventID == 4672, "SpecialPrivilegesAssigned",
+      EventID == 4688, "ProcessCreated",
+      EventID == 4697, "ServiceInstalled",
+      EventID == 4698, "ScheduledTaskCreated",
+      EventID == 4719, "AuditPolicyChanged",
+      EventID == 4720, "UserCreated",
+      EventID == 4722, "UserEnabled",
+      EventID == 4724, "PasswordReset",
+      EventID == 4725, "UserDisabled",
+      EventID == 4726, "UserDeleted",
+      EventID == 4738, "UserChanged",
+      EventID in (4728, 4732, 4756), "PrivilegedGroupMemberAdded",
+      EventID == 4740, "AccountLockedOut",
+      EventID == 1102, "SecurityLogCleared",
+      "Other")
+  | extend LogonTypeName = case(
+      LogonType == 2, "Interactive",
+      LogonType == 3, "Network",
+      LogonType == 4, "Batch",
+      LogonType == 5, "Service",
+      LogonType == 7, "Unlock",
+      LogonType == 8, "NetworkCleartext",
+      LogonType == 9, "NewCredentials",
+      LogonType == 10, "RemoteInteractive",
+      LogonType == 11, "CachedInteractive",
+      "")
+  | project TimeGenerated, Computer, ArcResourceId = _ResourceId, EventID, EventType, Activity,
+      SubjectAccount = Account, SubjectUserName, TargetAccount, TargetUserName, MemberName,
+      LogonType, LogonTypeName, IpAddress, WorkstationName, TargetServerName,
+      NewProcessName, CommandLine, ParentProcessName, ServiceName, ServiceFileName,
+      SubcategoryGuid, AuditPolicyChanges, Status, SubStatus

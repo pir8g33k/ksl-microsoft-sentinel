@@ -1,0 +1,38 @@
+id: 191b9651-85c5-4c9c-82d7-265fc1284e31
+name: "Windows DNS - Zone transfer requested by an unexpected client"
+description: |
+  Detects AXFR (270) or IXFR (266) zone transfer requests received from a client that is not in AllowedSecondaries. A zone transfer dumps every record in the zone and is a common reconnaissance step.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+- Reconnaissance
+relevantTechniques:
+- T1590.002
+- T1018
+query: |
+  let AllowedSecondaries = dynamic(["10.0.0.11", "10.0.0.12"]);
+  WindowsDnsEvents
+  | where Kind == "Query" and EventID in (266, 270)
+  | where SrcIpAddr !in (AllowedSecondaries)
+  | summarize Requests = count(), Zones = make_set(QueryName, 10), FirstSeen = min(TimeGenerated)
+      by DnsServer, SrcIpAddr, EventID
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

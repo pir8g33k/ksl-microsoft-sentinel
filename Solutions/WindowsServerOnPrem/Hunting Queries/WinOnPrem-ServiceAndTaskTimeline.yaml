@@ -1,0 +1,29 @@
+id: 28e46d68-63f2-40cf-a877-7e944aaba27c
+name: Windows On-Prem - Services and scheduled tasks created
+description: |
+  Timeline of services installed (4697) and scheduled tasks created (4698) on on-premises servers over 7 days. Compare with change tickets; both are common persistence mechanisms.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- Persistence
+relevantTechniques:
+- T1543.003
+- T1053.005
+query: |
+  OnPremWindowsEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("ServiceInstalled", "ScheduledTaskCreated")
+  | project TimeGenerated, Computer, EventType, SubjectAccount, ServiceName, ServiceFileName, Activity
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: SubjectAccount
+version: 1.0.0

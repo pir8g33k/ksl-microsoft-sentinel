@@ -1,0 +1,27 @@
+# /etc/systemd/system/imperva-logs.service
+# Runs incapsula-logs-downloader continuously: it polls logs.index, downloads new log files,
+# and replays every CEF event to rsyslog on 127.0.0.1:514 (facility daemon, severity info).
+[Unit]
+Description=Imperva Cloud WAF logs downloader (SIEM logs to local syslog for Microsoft Sentinel)
+Documentation=https://github.com/pir8g33k/ksl-microsoft-sentinel/tree/main/Solutions/ImpervaCloudWAF
+After=network-online.target rsyslog.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=imperva
+Group=imperva
+EnvironmentFile=/etc/imperva/logs-downloader.env
+WorkingDirectory=/var/lib/imperva
+ExecStart=/opt/imperva/logs-downloader/venv/bin/python /opt/imperva/logs-downloader/script/LogsDownloader.py -c /etc/incapsula/logs/config -l /var/log/incapsula/logsDownloader -v info
+Restart=always
+RestartSec=30
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/imperva /var/log/incapsula /etc/incapsula/logs/config
+
+[Install]
+WantedBy=multi-user.target

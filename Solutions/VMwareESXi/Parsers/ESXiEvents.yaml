@@ -1,0 +1,105 @@
+id: 6f1c2b8e-3d4a-4c0e-9b7a-1e5f2a9d7c31
+Function:
+  Title: ESXiEvents - normalized VMware ESXi syslog events
+  Version: '1.0.0'
+  LastUpdated: '2026-12-07'
+Category: Microsoft Sentinel Parser
+FunctionName: ESXiEvents
+FunctionAlias: ESXiEvents
+FunctionParams:
+  - Name: lookback
+    Type: timespan
+    Default: 1d
+    Description: How far back to look for hosts that emit ESXi-only processes (auto-detection).
+Description: |
+  Normalizes VMware ESXi syslog (Syslog table, collected with Syslog via AMA) into
+  one schema used by every analytic rule and hunting query in this solution.
+
+  Which hosts count as ESXi
+    1. Any host listed in the watchlist with alias "ESXiHosts" (SearchKey = host name).
+    2. Any host that sent an ESXi-only process (hostd, vpxa, vmkernel, vobd, vmkwarning,
+       hostd-probe, fdm, vmauthd) in the last `lookback`.
+
+  Output columns
+    TimeGenerated, EventVendor, EventProduct, DvcHostname, DvcIpAddr, Facility, EventSeverity,
+    Process, ProcessId, SubComponent, OperationId, EventType, ActorUsername, SrcIpAddr,
+    VmPath, VmName, ShellUser, CommandLine, Message, RawMessage
+
+  EventType values
+    LogonSuccess, LogonFailure, SshEnabled, SshDisabled, ShellEnabled, ShellDisabled,
+    LockdownDisabled, LockdownEnabled, PasswordChanged, ShellCommand, VmPoweredOn,
+    VmPoweredOff, Other
+
+  Written for ESXi 7.0 and 8.0 message formats (legacy "info hostd[pid]" and RFC 5424
+  "In(166) Hostd[pid]:"). Validate against your own data with the queries in
+  docs/DEPLOYMENT.md before relying on the detections.
+FunctionQuery: |
+  let ESXiProcesses = dynamic(["hostd", "vpxa", "vmkernel", "vobd", "vmkwarning", "hostd-probe", "fdm", "vmauthd"]);
+  let WatchlistHosts = union isfuzzy=true
+      (datatable(Host: string)[]),
+      (_GetWatchlist('ESXiHosts') | project Host = tolower(tostring(SearchKey)));
+  let DetectedHosts = Syslog
+      | where TimeGenerated > ago(lookback)
+      | where tolower(ProcessName) in (ESXiProcesses)
+      | distinct Host = tolower(Computer);
+  let ESXiHostList = union WatchlistHosts, DetectedHosts | where isnotempty(Host) | distinct Host;
+  Syslog
+  | where tolower(Computer) in (ESXiHostList)
+  | extend RawMessage = SyslogMessage
+  // Strip the optional leading level token ("info", "In(166)", "Wa(164)") and "proc[pid]:" prefix
+  | extend _body = trim_start(@"-+\s*", SyslogMessage)
+  | extend _proc = extract(@"^(?:[A-Za-z]+(?:\(\d+\))?\s+)?([A-Za-z][\w\-\.]*)\[(\d+)\]:?\s", 1, _body),
+           ProcessId = toint(extract(@"^(?:[A-Za-z]+(?:\(\d+\))?\s+)?[A-Za-z][\w\-\.]*\[(\d+)\]:?\s", 1, _body))
+  | extend _body = iff(isnotempty(_proc), replace_regex(_body, @"^(?:[A-Za-z]+(?:\(\d+\))?\s+)?[A-Za-z][\w\-\.]*\[\d+\]:?\s*", ""), _body)
+  // Optional "[Originator@6876 sub=... opID=... user=...]" metadata block
+  | extend _meta = extract(@"^\[(Originator@[^\]]*)\]\s*", 1, _body)
+  | extend Message = iff(isnotempty(_meta), replace_regex(_body, @"^\[Originator@[^\]]*\]\s*", ""), _body)
+  | extend Message = trim_start(@"-+\s*", Message)
+  | extend SubComponent = extract(@"\bsub=([^\s\]]+)", 1, _meta),
+           OperationId  = extract(@"\bopID=([^\s\]]+)", 1, _meta),
+           _metaUser    = extract(@"\buser=([^\s\]]+)", 1, _meta)
+  | extend Process = tolower(coalesce(_proc, ProcessName))
+  // Identity and source
+  | extend _u1 = extract(@"User\s+([^\s@]+)@(\d{1,3}(?:\.\d{1,3}){3})", 1, Message),
+           _u2 = extract(@"(?:[Pp]assword|keyboard-interactive/pam|publickey)\s+for\s+(?:user\s+)?(?:invalid user\s+)?(\S+)\s+from", 1, Message),
+           _u3 = extract(@"[Pp]assword was changed for account\s+(\S+)", 1, Message),
+           _u4 = extract(@"\buser=(\S+)", 1, Message)
+  | extend ActorUsername = trim(@"[\s'"",;]+", coalesce(_u1, _u2, _u3, _u4, _metaUser))
+  | extend SrcIpAddr = coalesce(
+             extract(@"@(\d{1,3}(?:\.\d{1,3}){3})", 1, Message),
+             extract(@"\bfrom\s+(\d{1,3}(?:\.\d{1,3}){3})", 1, Message),
+             extract(@"\brhost=(\d{1,3}(?:\.\d{1,3}){3})", 1, Message))
+  // ESXi Shell command log: "[root]: esxcli vm process list"
+  | extend ShellUser   = iff(Process == "shell", extract(@"^\[([^\]]+)\]:\s", 1, Message), ""),
+           CommandLine = iff(Process == "shell", extract(@"^\[[^\]]+\]:\s(.*)$", 1, Message), "")
+  | extend ActorUsername = iff(Process == "shell" and isnotempty(ShellUser), ShellUser, ActorUsername)
+  // VM context
+  | extend VmPath = coalesce(extract(@"(/vmfs/volumes/\S+?\.vmx)", 1, Message), extract(@"(/vmfs/volumes/\S+?\.vmx)", 1, _meta))
+  | extend VmName = extract(@"/([^/]+)\.vmx$", 1, VmPath)
+  // Event classification
+  | extend EventType = case(
+      Process == "shell" and isnotempty(CommandLine), "ShellCommand",
+      Message contains "Rejected password" or Message contains "Failed password" or Message contains "authentication failure"
+          or Message contains "Login failure" or Message contains "Cannot login", "LogonFailure",
+      Message contains " logged in" or Message contains "Accepted password" or Message contains "Accepted keyboard-interactive"
+          or Message contains "Accepted publickey", "LogonSuccess",
+      Message contains "esx.audit.ssh.enabled" or Message contains "SSH access has been enabled", "SshEnabled",
+      Message contains "esx.audit.ssh.disabled" or Message contains "SSH access has been disabled", "SshDisabled",
+      Message contains "esx.audit.shell.enabled" or Message contains "ESXi Shell for the host has been enabled"
+          or Message contains "ESXi shell has been enabled", "ShellEnabled",
+      Message contains "esx.audit.shell.disabled" or Message contains "ESXi Shell for the host has been disabled"
+          or Message contains "ESXi shell has been disabled", "ShellDisabled",
+      Message contains "esx.audit.lockdownmode.disabled" or Message contains "Administrator access to the host has been enabled", "LockdownDisabled",
+      Message contains "esx.audit.lockdownmode.enabled" or Message contains "Administrator access to the host has been disabled", "LockdownEnabled",
+      Message contains "password was changed for account", "PasswordChanged",
+      Message matches regex @"->\s*VM_STATE_OFF\)", "VmPoweredOff",
+      Message matches regex @"->\s*VM_STATE_ON\)", "VmPoweredOn",
+      "Other")
+  | extend EventVendor = "VMware",
+           EventProduct = "ESXi",
+           DvcHostname = Computer,
+           DvcIpAddr = HostIP,
+           EventSeverity = SeverityLevel
+  | project TimeGenerated, EventVendor, EventProduct, DvcHostname, DvcIpAddr, Facility, EventSeverity,
+            Process, ProcessId, SubComponent, OperationId, EventType, ActorUsername, SrcIpAddr,
+            VmPath, VmName, ShellUser, CommandLine, Message, RawMessage

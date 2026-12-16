@@ -1,0 +1,35 @@
+id: 8b31eef4-f510-435f-8b23-be08d4ed8173
+name: "AD DC - Domain trust or Kerberos policy changed"
+description: |
+  Detects a domain trust being created (4706) or modified (4716), or the Kerberos policy being changed (4713). Trusts open authentication paths between domains and are rarely changed; a Kerberos policy change can extend ticket lifetimes.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- DefenseEvasion
+relevantTechniques:
+- T1484.002
+query: |
+  ADSecurityEvents
+  | where EventType in ("TrustCreated", "TrustModified", "KerberosPolicyChanged")
+  | project TimeGenerated, Computer, EventType, Activity, SubjectUserName, SubjectDomainName, EventData
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

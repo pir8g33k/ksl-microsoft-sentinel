@@ -1,0 +1,217 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "ESXi hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/c5903077-5541-5674-9add-b9a5e5de738b')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Datastore file transfer activity (NFC)",
+        "query": "ESXiEvents(7d)\n| where TimeGenerated > ago(7d)\n| where Process in (\"hostd\", \"vpxa\")\n| where Message contains \"nfc\" or SubComponent contains \"nfc\"\n| summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Samples = make_set(Message, 5)\n    by DvcHostname, ActorUsername, SrcIpAddr\n| order by Events desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Finds NFC (network file copy) activity in hostd and vpxa logs, which is how virtual disks are copied off a host. Large or unusual transfers can mean VM disk theft before encryption. Message formats vary by build; check sample rows first."
+          },
+          {
+            "name": "tactics",
+            "value": "Collection,Exfiltration"
+          },
+          {
+            "name": "techniques",
+            "value": "T1005,T1048"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/9797fb29-f8d0-5a29-97c3-4da5327945b4')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Failed login summary",
+        "query": "ESXiEvents(7d)\n| where TimeGenerated > ago(7d)\n| where EventType == \"LogonFailure\"\n| summarize Failures = count(), Accounts = make_set(ActorUsername, 20), Days = dcount(bin(TimeGenerated, 1d))\n    by DvcHostname, SrcIpAddr\n| order by Failures desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Summarises failed logins per host, source and account over 7 days, to tune the brute force threshold and spot slow password spraying."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1110"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/e55e1ac7-8e0d-5db7-9f22-c4d02b23be45')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Log volume by host and process",
+        "query": "ESXiEvents()\n| where TimeGenerated > ago(24h)\n| summarize Events = count() by DvcHostname, Process, Facility, EventSeverity\n| order by Events desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Event count per host, process and severity over 24 hours. Use it to tune the DCR facilities and spot hosts that went quiet or became noisy."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/0ea63607-9825-5ab2-b54f-fa62f391a35f')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Login from a source not seen in the previous 14 days",
+        "query": "let Baseline = ESXiEvents(15d)\n    | where TimeGenerated between (ago(15d) .. ago(1d))\n    | where EventType == \"LogonSuccess\" and isnotempty(SrcIpAddr)\n    | distinct DvcHostname, SrcIpAddr;\nESXiEvents()\n| where TimeGenerated > ago(1d)\n| where EventType == \"LogonSuccess\" and isnotempty(SrcIpAddr)\n| join kind=leftanti Baseline on DvcHostname, SrcIpAddr\n| summarize Logins = count(), Accounts = make_set(ActorUsername), FirstSeen = min(TimeGenerated) by DvcHostname, SrcIpAddr",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Finds successful logins in the last day from source IPs that never logged in to that host in the 14 days before."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/2ff4b524-3576-5f71-83ea-ea94d09645d0')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - SSH, shell and lockdown changes timeline",
+        "query": "ESXiEvents(30d)\n| where TimeGenerated > ago(30d)\n| where EventType in (\"SshEnabled\", \"SshDisabled\", \"ShellEnabled\", \"ShellDisabled\", \"LockdownEnabled\", \"LockdownDisabled\")\n| project TimeGenerated, DvcHostname, EventType, ActorUsername, SrcIpAddr, Message\n| order by DvcHostname asc, TimeGenerated asc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Timeline of SSH, ESXi Shell and lockdown mode being turned on and off over 30 days. Shows how long remote access stayed open after maintenance."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence,DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1021,T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/4d87984c-d12e-55ea-8803-d2faad788f9b')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Root logins by source (14 days)",
+        "query": "ESXiEvents(14d)\n| where TimeGenerated > ago(14d)\n| where EventType == \"LogonSuccess\" and ActorUsername =~ \"root\"\n| summarize Logins = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Processes = make_set(Process)\n    by DvcHostname, SrcIpAddr\n| order by Logins desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Lists every successful root login per host and source over 14 days, to baseline who logs in directly and spot new sources."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess,PrivilegeEscalation"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/1fb9460e-b4ce-5387-a94a-44e51ff4f51d')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - Shell command history",
+        "query": "ESXiEvents(7d)\n| where TimeGenerated > ago(7d)\n| where EventType == \"ShellCommand\"\n| project TimeGenerated, DvcHostname, ActorUsername, CommandLine\n| order by DvcHostname asc, TimeGenerated asc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Every command run in the ESXi Shell or over SSH in the last 7 days, per host and user. Start here when investigating any ESXi alert."
+          },
+          {
+            "name": "tactics",
+            "value": "Execution"
+          },
+          {
+            "name": "techniques",
+            "value": "T1059"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/33b35e63-81c3-5a75-be2b-e7b1ce7b9ca1')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "ESXi - VM power activity per host",
+        "query": "ESXiEvents(7d)\n| where TimeGenerated > ago(7d)\n| where EventType in (\"VmPoweredOn\", \"VmPoweredOff\")\n| summarize Events = count(), Vms = make_set(VmName, 50) by DvcHostname, EventType, bin(TimeGenerated, 1h)\n| order by Events desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Hourly count of VM power-on and power-off events per host over 7 days, to baseline normal activity and spot unusual bursts."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1529"
+          }
+        ]
+      }
+    }
+  ]
+}

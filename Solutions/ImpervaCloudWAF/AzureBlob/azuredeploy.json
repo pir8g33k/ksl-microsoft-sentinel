@@ -1,0 +1,564 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Imperva Cloud WAF to Microsoft Sentinel, Path C (Azure-only, no VM): Imperva pushes CEF log files over SFTP to an Azure Storage account; Event Grid queues a message for each new file; a Codeless Connector Framework connector of kind StorageAccountBlobContainer reads the file and sends it through a DCR (which parses CEF) into ImpervaWAFAzure_CL. Deploy into the resource group of the Microsoft Sentinel workspace.",
+    "author": "James Eduard - ksl-microsoft-sentinel"
+  },
+  "parameters": {
+    "workspaceName": {
+      "type": "string",
+      "metadata": {
+        "description": "Microsoft Sentinel Log Analytics workspace (same resource group as this deployment)."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Region for the storage account, DCE and DCR. Use the workspace region."
+      }
+    },
+    "storageAccountName": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 24,
+      "metadata": {
+        "description": "New storage account (lowercase letters and digits). Hierarchical namespace and SFTP are enabled on it."
+      }
+    },
+    "storageSku": {
+      "type": "string",
+      "defaultValue": "Standard_LRS",
+      "allowedValues": [
+        "Standard_LRS",
+        "Standard_ZRS"
+      ],
+      "metadata": {
+        "description": "SFTP-enabled accounts cannot use GRS or GZRS."
+      }
+    },
+    "containerName": {
+      "type": "string",
+      "defaultValue": "imperva-logs"
+    },
+    "folderName": {
+      "type": "string",
+      "defaultValue": "waf",
+      "metadata": {
+        "description": "Folder Imperva writes to (the SFTP destination folder, without slashes)."
+      }
+    },
+    "sftpLocalUserName": {
+      "type": "string",
+      "defaultValue": "imperva",
+      "metadata": {
+        "description": "SFTP local user for Imperva. Its password is generated after deployment (deploy-blob-ccf.sh)."
+      }
+    },
+    "allowedSourceIpRanges": {
+      "type": "array",
+      "defaultValue": [],
+      "metadata": {
+        "description": "Optional. Imperva's published IP ranges (CIDR) for the storage firewall. Empty = public network access allowed from all networks. When set, the firewall denies everything else; confirm the Sentinel collector can still reach the account (see docs/TROUBLESHOOTING.md)."
+      }
+    },
+    "collectorServicePrincipalObjectId": {
+      "type": "string",
+      "metadata": {
+        "description": "Object ID of the service principal of Microsoft's Sentinel storage collector app (appId 4f05ce56-95b6-4612-9d98-a45c8cc33f9f) in your tenant. deploy-blob-ccf.sh creates and looks it up."
+      }
+    },
+    "dceName": {
+      "type": "string",
+      "defaultValue": "dce-imperva-waf"
+    },
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-imperva-waf-blob"
+    },
+    "connectorName": {
+      "type": "string",
+      "defaultValue": "KslImpervaWAFBlob"
+    }
+  },
+  "variables": {
+    "queueName": "imperva-blob-notification",
+    "dlqName": "imperva-blob-dlq",
+    "systemTopicName": "[concat('egt-', parameters('storageAccountName'))]",
+    "definitionName": "KslImpervaWAFBlobDefinition",
+    "streamName": "Custom-ImpervaWAFRaw",
+    "ipRules": "[map(parameters('allowedSourceIpRanges'), lambda('ip', createObject('value', lambdaVariables('ip'), 'action', 'Allow')))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[parameters('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "[parameters('storageSku')]"
+      },
+      "kind": "StorageV2",
+      "tags": {
+        "solution": "ImpervaCloudWAF",
+        "source": "ksl-microsoft-sentinel"
+      },
+      "properties": {
+        "isHnsEnabled": true,
+        "isSftpEnabled": true,
+        "isLocalUserEnabled": true,
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false,
+        "supportsHttpsTrafficOnly": true,
+        "networkAcls": {
+          "defaultAction": "[if(empty(parameters('allowedSourceIpRanges')), 'Allow', 'Deny')]",
+          "bypass": "AzureServices",
+          "ipRules": "[variables('ipRules')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/default/{1}', parameters('storageAccountName'), parameters('containerName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ],
+      "properties": {
+        "publicAccess": "None"
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/queueServices/queues",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/default/{1}', parameters('storageAccountName'), variables('queueName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/queueServices/queues",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/default/{1}', parameters('storageAccountName'), variables('dlqName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/localUsers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', parameters('storageAccountName'), parameters('sftpLocalUserName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', parameters('containerName'))]"
+      ],
+      "properties": {
+        "homeDirectory": "[parameters('containerName')]",
+        "hasSshPassword": true,
+        "hasSshKey": false,
+        "hasSharedKey": false,
+        "permissionScopes": [
+          {
+            "permissions": "rcwdl",
+            "service": "blob",
+            "resourceName": "[parameters('containerName')]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.EventGrid/systemTopics",
+      "apiVersion": "2022-06-15",
+      "name": "[variables('systemTopicName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ],
+      "properties": {
+        "source": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+        "topicType": "Microsoft.Storage.StorageAccounts"
+      }
+    },
+    {
+      "type": "Microsoft.EventGrid/systemTopics/eventSubscriptions",
+      "apiVersion": "2022-06-15",
+      "name": "[format('{0}/imperva-blob-created', variables('systemTopicName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventGrid/systemTopics', variables('systemTopicName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/queueServices/queues', parameters('storageAccountName'), 'default', variables('queueName'))]"
+      ],
+      "properties": {
+        "destination": {
+          "endpointType": "StorageQueue",
+          "properties": {
+            "resourceId": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+            "queueName": "[variables('queueName')]",
+            "queueMessageTimeToLiveInSeconds": 604800
+          }
+        },
+        "filter": {
+          "includedEventTypes": [
+            "Microsoft.Storage.BlobCreated"
+          ],
+          "subjectBeginsWith": "[format('/blobServices/default/containers/{0}/blobs/{1}/', parameters('containerName'), parameters('folderName'))]",
+          "subjectEndsWith": ".log",
+          "advancedFilters": [
+            {
+              "operatorType": "StringIn",
+              "key": "data.api",
+              "values": [
+                "FlushWithClose",
+                "PutBlob",
+                "PutBlockList",
+                "CopyBlob"
+              ]
+            }
+          ]
+        },
+        "eventDeliverySchema": "EventGridSchema",
+        "retryPolicy": {
+          "maxDeliveryAttempts": 30,
+          "eventTimeToLiveInMinutes": 1440
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.Storage/storageAccounts/{0}/blobServices/default/containers/{1}', parameters('storageAccountName'), parameters('containerName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', parameters('containerName')), parameters('collectorServicePrincipalObjectId'), 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', parameters('containerName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+        "principalId": "[parameters('collectorServicePrincipalObjectId')]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[format('Microsoft.Storage/storageAccounts/{0}', parameters('storageAccountName'))]",
+      "name": "[guid(parameters('storageAccountName'), parameters('collectorServicePrincipalObjectId'), '974c5e8b-45b9-4653-ba55-5f855dd0fb88')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '974c5e8b-45b9-4653-ba55-5f855dd0fb88')]",
+        "principalId": "[parameters('collectorServicePrincipalObjectId')]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[format('{0}/ImpervaWAFAzure_CL', parameters('workspaceName'))]",
+      "properties": {
+        "plan": "Analytics",
+        "schema": {
+          "name": "ImpervaWAFAzure_CL",
+          "description": "Imperva Cloud WAF events (Path C, Blob CCF). Parsed at ingestion by the DCR.",
+          "columns": [
+            {
+              "name": "TimeGenerated",
+              "type": "datetime"
+            },
+            {
+              "name": "DeviceVendor",
+              "type": "string"
+            },
+            {
+              "name": "DeviceProduct",
+              "type": "string"
+            },
+            {
+              "name": "SignatureId",
+              "type": "string"
+            },
+            {
+              "name": "EventName",
+              "type": "string"
+            },
+            {
+              "name": "Severity",
+              "type": "string"
+            },
+            {
+              "name": "Action",
+              "type": "string"
+            },
+            {
+              "name": "SourceIP",
+              "type": "string"
+            },
+            {
+              "name": "SourcePort",
+              "type": "int"
+            },
+            {
+              "name": "RequestURL",
+              "type": "string"
+            },
+            {
+              "name": "RequestMethod",
+              "type": "string"
+            },
+            {
+              "name": "QueryString",
+              "type": "string"
+            },
+            {
+              "name": "HttpStatus",
+              "type": "int"
+            },
+            {
+              "name": "Protocol",
+              "type": "string"
+            },
+            {
+              "name": "UserAgent",
+              "type": "string"
+            },
+            {
+              "name": "ClientType",
+              "type": "string"
+            },
+            {
+              "name": "SiteName",
+              "type": "string"
+            },
+            {
+              "name": "SiteId",
+              "type": "string"
+            },
+            {
+              "name": "CountryCode",
+              "type": "string"
+            },
+            {
+              "name": "XForwardedFor",
+              "type": "string"
+            },
+            {
+              "name": "PoP",
+              "type": "string"
+            },
+            {
+              "name": "FileId",
+              "type": "string"
+            },
+            {
+              "name": "Extension",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionEndpoints",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dceName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "networkAcls": {
+          "publicNetworkAccess": "Enabled"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dceName'))]",
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'ImpervaWAFAzure_CL')]"
+      ],
+      "tags": {
+        "solution": "ImpervaCloudWAF",
+        "source": "ksl-microsoft-sentinel"
+      },
+      "properties": {
+        "description": "Imperva Cloud WAF CEF lines from Azure Blob (Path C). Drops the log file header and parses CEF.",
+        "dataCollectionEndpointId": "[resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dceName'))]",
+        "streamDeclarations": {
+          "Custom-ImpervaWAFRaw": {
+            "columns": [
+              {
+                "name": "RawData",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [
+              "Custom-ImpervaWAFRaw"
+            ],
+            "destinations": [
+              "sentinelWorkspace"
+            ],
+            "transformKql": "source | where RawData startswith 'CEF:' | extend Ext = extract(@'^CEF:[^|]*(?:\\|[^|]*){6}\\|(.*)$', 1, RawData) | extend DeviceVendor = extract(@'^CEF:[^|]*\\|([^|]*)', 1, RawData), DeviceProduct = extract(@'^CEF:(?:[^|]*\\|){2}([^|]*)', 1, RawData), SignatureId = extract(@'^CEF:(?:[^|]*\\|){4}([^|]*)', 1, RawData), EventName = extract(@'^CEF:(?:[^|]*\\|){5}([^|]*)', 1, RawData), Severity = extract(@'^CEF:(?:[^|]*\\|){6}([^|]*)', 1, RawData) | extend Action = extract(@'(?:^|\\s)act=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), SourceIP = extract(@'(?:^|\\s)src=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), SourcePort = toint(extract(@'(?:^|\\s)cpt=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext)), RequestURL = extract(@'(?:^|\\s)request=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), RequestMethod = extract(@'(?:^|\\s)requestMethod=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), QueryString = extract(@'(?:^|\\s)qstr=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), HttpStatus = toint(extract(@'(?:^|\\s)cn1=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext)), Protocol = extract(@'(?:^|\\s)app=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), UserAgent = extract(@'(?:^|\\s)requestClientApplication=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), ClientType = extract(@'(?:^|\\s)dproc=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), SiteName = extract(@'(?:^|\\s)sourceServiceName=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), SiteId = extract(@'(?:^|\\s)siteid=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), CountryCode = extract(@'(?:^|\\s)ccode=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), XForwardedFor = extract(@'(?:^|\\s)xff=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), PoP = extract(@'(?:^|\\s)deviceFacility=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), FileId = extract(@'(?:^|\\s)fileId=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext), StartMs = tolong(extract(@'(?:^|\\s)start=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)', 1, Ext)) | extend TimeGenerated = iif(isnotnull(StartMs), unixtime_milliseconds_todatetime(StartMs), now()) | project TimeGenerated, DeviceVendor, DeviceProduct, SignatureId, EventName, Severity, Action, SourceIP, SourcePort, RequestURL, RequestMethod, QueryString, HttpStatus, Protocol, UserAgent, ClientType, SiteName, SiteId, CountryCode, XForwardedFor, PoP, FileId, Extension = Ext",
+            "outputStream": "Custom-ImpervaWAFAzure_CL"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions",
+      "apiVersion": "2022-09-01-preview",
+      "name": "[format('{0}/Microsoft.SecurityInsights/{1}', parameters('workspaceName'), variables('definitionName'))]",
+      "location": "[parameters('location')]",
+      "kind": "Customizable",
+      "properties": {
+        "connectorUiConfig": {
+          "id": "[variables('definitionName')]",
+          "title": "Imperva Cloud WAF via Azure Blob (CCF)",
+          "publisher": "ksl-microsoft-sentinel",
+          "descriptionMarkdown": "Ingests Imperva Cloud WAF SIEM logs that Imperva pushes over **SFTP** to an Azure Storage account. Event Grid queues each new file and this Codeless Connector Framework connector reads it into **ImpervaWAFAzure_CL**, parsed by the DCR. No AWS account, VM or Function App is needed. Query with the **ImpervaWAFEvents** parser.",
+          "graphQueriesTableName": "ImpervaWAFAzure_CL",
+          "graphQueries": [
+            {
+              "metricName": "Total events received",
+              "legend": "Imperva Cloud WAF (Blob)",
+              "baseQuery": "ImpervaWAFAzure_CL"
+            }
+          ],
+          "sampleQueries": [
+            {
+              "description": "Events by site and action (last 24 hours)",
+              "query": "ImpervaWAFAzure_CL\n| where TimeGenerated > ago(24h)\n| summarize count() by SiteName, Action"
+            },
+            {
+              "description": "Attacks that were not blocked",
+              "query": "ImpervaWAFEvents()\n| where IsAttack and EventResult == \"Allowed\""
+            }
+          ],
+          "dataTypes": [
+            {
+              "name": "ImpervaWAFAzure_CL",
+              "lastDataReceivedQuery": "ImpervaWAFAzure_CL\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+            }
+          ],
+          "connectivityCriteria": [
+            {
+              "type": "HasDataConnectors"
+            }
+          ],
+          "availability": {
+            "isPreview": true
+          },
+          "permissions": {
+            "resourceProvider": [
+              {
+                "provider": "Microsoft.OperationalInsights/workspaces",
+                "permissionsDisplayText": "Read and write permissions are required.",
+                "providerDisplayName": "Workspace",
+                "scope": "Workspace",
+                "requiredPermissions": {
+                  "read": true,
+                  "write": true,
+                  "delete": true
+                }
+              }
+            ]
+          },
+          "instructionSteps": [
+            {
+              "title": "1. Deployed by AzureBlob/azuredeploy.json",
+              "description": "The storage account (SFTP), queues, Event Grid subscription, table, DCE, DCR and this connector are created by the template in the solution's AzureBlob folder. Run AzureBlob/deploy-blob-ccf.sh to deploy it and generate the SFTP password."
+            },
+            {
+              "title": "2. Point Imperva at the storage account",
+              "description": "Imperva console: Account Management > SIEM Logs > Log Configuration > Add connection > delivery method **SFTP**. Host: `<storage-account>.blob.core.windows.net`, user: `<storage-account>.<local-user>`, destination folder: `/waf`. Then add log type **Cloud WAF**, format **CEF**, compression **off**, encryption **off**."
+            },
+            {
+              "title": "3. Verify",
+              "description": "After 10 to 15 minutes run `ImpervaWAFAzure_CL | take 10`. If nothing arrives, check the queue and dead-letter queue in the storage account and docs/TROUBLESHOOTING.md."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/dataConnectors",
+      "apiVersion": "2022-12-01-preview",
+      "name": "[format('{0}/Microsoft.SecurityInsights/{1}', parameters('workspaceName'), parameters('connectorName'))]",
+      "location": "[parameters('location')]",
+      "kind": "StorageAccountBlobContainer",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/providers/dataConnectorDefinitions', parameters('workspaceName'), 'Microsoft.SecurityInsights', variables('definitionName'))]",
+        "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]",
+        "[resourceId('Microsoft.EventGrid/systemTopics/eventSubscriptions', variables('systemTopicName'), 'imperva-blob-created')]",
+        "[resourceId('Microsoft.Storage/storageAccounts/queueServices/queues', parameters('storageAccountName'), 'default', variables('dlqName'))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', parameters('containerName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('storageAccountName'), 'default', parameters('containerName')), parameters('collectorServicePrincipalObjectId'), 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('storageAccountName'), parameters('collectorServicePrincipalObjectId'), '974c5e8b-45b9-4653-ba55-5f855dd0fb88'))]"
+      ],
+      "properties": {
+        "connectorDefinitionName": "[variables('definitionName')]",
+        "auth": {
+          "type": "ServicePrincipal"
+        },
+        "request": {
+          "QueueUri": "[format('https://{0}.queue.core.windows.net/{1}', parameters('storageAccountName'), variables('queueName'))]",
+          "DlqUri": "[format('https://{0}.queue.core.windows.net/{1}', parameters('storageAccountName'), variables('dlqName'))]",
+          "StorageAccountSubscriptionId": "[subscription().subscriptionId]",
+          "StorageAccountResourceGroupName": "[resourceGroup().name]"
+        },
+        "dcrConfig": {
+          "streamName": "[variables('streamName')]",
+          "dataCollectionEndpoint": "[reference(resourceId('Microsoft.Insights/dataCollectionEndpoints', parameters('dceName')), '2022-06-01').logsIngestion.endpoint]",
+          "dataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName')), '2022-06-01').immutableId]"
+        },
+        "response": {
+          "eventsJsonPaths": [
+            "$"
+          ],
+          "format": "csv",
+          "isGzipCompressed": false,
+          "hasCsvHeader": false,
+          "hasCsvBoundary": false,
+          "csvDelimiter": "\u001e",
+          "csvEscapeMode": "NoEscape"
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "sftpHost": {
+      "type": "string",
+      "value": "[format('{0}.blob.core.windows.net', parameters('storageAccountName'))]"
+    },
+    "sftpUser": {
+      "type": "string",
+      "value": "[format('{0}.{1}', parameters('storageAccountName'), parameters('sftpLocalUserName'))]"
+    },
+    "sftpDestinationFolder": {
+      "type": "string",
+      "value": "[format('/{0}', parameters('folderName'))]"
+    },
+    "dataCollectionRuleImmutableId": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName')), '2022-06-01').immutableId]"
+    },
+    "queueName": {
+      "type": "string",
+      "value": "[variables('queueName')]"
+    },
+    "deadLetterQueueName": {
+      "type": "string",
+      "value": "[variables('dlqName')]"
+    }
+  }
+}

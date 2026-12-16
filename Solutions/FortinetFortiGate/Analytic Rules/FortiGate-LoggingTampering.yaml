@@ -1,0 +1,40 @@
+id: ecd408d3-8866-5b43-aca5-63cf0235c866
+name: FortiGate - Logging or log forwarding configuration changed
+description: |
+  Detects changes to FortiGate logging configuration (log.* paths such as log.syslogd.setting, log.syslogd.filter, log.setting, log.eventfilter). Attackers disable or redirect logging to hide activity; legitimate changes should match a change ticket.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+- T1562.006
+query: |
+  FortiGateEvents()
+  | where EventType == "ConfigChange"
+  | where CfgPath startswith "log."
+  | project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,
+      CfgPath, CfgObject, CfgAttribute, Message
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

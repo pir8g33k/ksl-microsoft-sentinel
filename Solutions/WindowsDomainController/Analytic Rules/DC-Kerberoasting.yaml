@@ -1,0 +1,44 @@
+id: 4eb83c3e-b447-4967-9c24-00fd70fc3eac
+name: "AD DC - Kerberoasting: many RC4 service tickets from one account"
+description: |
+  Detects one account requesting RC4 (0x17) Kerberos service tickets (4769) for 5 or more different services within an hour. Kerberoasting tools request RC4 tickets for accounts with SPNs and crack them offline. Needs the DC DCR (RC4-filtered 4769) and Kerberos Service Ticket Operations auditing.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.003
+query: |
+  let SpnThreshold = 5;
+  ADSecurityEvents
+  | where EventType == "KerberosServiceTicket" and TicketEncryptionType == "0x17" and ResultCode == "0x0"
+  | where KerberosService !endswith "$" and KerberosService !~ "krbtgt"
+  | where TargetUserName !endswith "$"
+  | summarize SPNs = dcount(KerberosService), Services = make_set(KerberosService, 25),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Computer, TargetUserName, TargetDomainName, ClientAddress
+  | where SPNs >= SpnThreshold
+  | extend AccountFullName = strcat(TargetDomainName, "\\", TargetUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientAddress
+version: 1.0.0
+kind: Scheduled

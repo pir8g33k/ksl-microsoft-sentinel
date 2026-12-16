@@ -1,0 +1,49 @@
+id: b4ff2c7a-0b89-521a-b66c-ba472a9efea2
+name: Imperva - Admin or management page reached from an unapproved source
+description: |
+  Detects successful requests (HTTP 2xx/3xx, not blocked) to common admin and management paths (wp-admin, administrator, phpMyAdmin, Tomcat manager, OWA/ECP) from a public IP that is not in the ImpervaAdminSources watchlist. Needs access logs enabled for the site.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+- T1190
+query: |
+  let Approved = toscalar(_GetWatchlist('ImpervaAdminSources') | summarize make_set(tostring(SearchKey)));
+  ImpervaWAFEvents()
+  | where EventResult == "Allowed" and HttpStatusCode between (200 .. 399)
+  | where Url matches regex @"(?i)/(wp-admin|wp-login\.php|administrator|admin|phpmyadmin|manager/html|owa/auth|ecp|cpanel|webmin)(/|\?|$)"
+  | where isnotempty(SrcIpAddr) and not(ipv4_is_private(SrcIpAddr))
+  | where not(set_has_element(Approved, SrcIpAddr))
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Urls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), Countries = make_set(SrcGeoCountry, 3)
+      by SrcIpAddr, SiteName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

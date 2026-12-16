@@ -1,0 +1,43 @@
+id: f8e789ed-0745-53c3-a95b-f40544f8b803
+name: ESXi - Unsigned software or lowered acceptance level
+description: |
+  Detects the host acceptance level being lowered to CommunitySupported, or a VIB installed with signature checks skipped or forced. Used to plant persistent backdoors on ESXi hosts.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1505
+- T1553
+query: |
+  ESXiEvents()
+  | where (EventType == "ShellCommand" and CommandLine has "esxcli" and CommandLine has "software"
+          and (CommandLine has "CommunitySupported" or CommandLine has "--no-sig-check" or CommandLine matches regex @"\s(-f|--force)(\s|$)"))
+      or (Message contains "acceptance level" and Message contains "CommunitySupported")
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), Commands = make_set(CommandLine, 10), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername
+  | extend CommandLine = tostring(Commands[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: CommandLine
+version: 1.0.0
+kind: Scheduled

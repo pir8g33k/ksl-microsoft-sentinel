@@ -1,0 +1,87 @@
+{
+  "id": "KslWindowsDnsServerArcAma",
+  "title": "Windows DNS Server queries and audit via AMA (Azure Arc)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects **Windows DNS server** activity from on-premises servers onboarded to **Azure Arc**: **queries** from the DNS analytical log through the Microsoft **Windows DNS Events via AMA** connector (DNS extension of the Azure Monitor Agent) into **ASimDnsActivityLogs**, and **changes** from the DNS audit log through a separate DCR into **Event**. The **WindowsDnsEvents** parser returns both with one schema for the analytic rules and hunting queries in this solution.",
+  "additionalRequirementBanner": "Requires the **Windows Server DNS** solution from Content hub (for the DNS extension), the DNS analytical log enabled on every DNS server (DNS/Enable-DnsAnalyticalLog.ps1), and the **WindowsDnsEvents** parser (Parsers/WindowsDnsEvents.yaml).",
+  "graphQueries": [
+    {
+      "metricName": "DNS queries",
+      "legend": "Windows DNS queries",
+      "baseQuery": "WindowsDnsEvents\n| where Kind == \"Query\""
+    },
+    {
+      "metricName": "DNS audit changes",
+      "legend": "Windows DNS audit",
+      "baseQuery": "WindowsDnsEvents\n| where Kind == \"Audit\""
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "Queries by DNS server and result (last 24 hours)",
+      "query": "WindowsDnsEvents\n| where TimeGenerated > ago(24h) and Kind == \"Query\"\n| summarize count() by DnsServer, ResultCode"
+    },
+    {
+      "description": "Top queried parent domains",
+      "query": "WindowsDnsEvents\n| where TimeGenerated > ago(24h) and Kind == \"Query\"\n| summarize Queries = count(), Clients = dcount(SrcIpAddr) by ParentDomain\n| top 25 by Queries desc"
+    },
+    {
+      "description": "DNS record and zone changes",
+      "query": "WindowsDnsEvents\n| where Kind == \"Audit\"\n| project TimeGenerated, DnsServer, EventID, RecordName, Zone, Description\n| order by TimeGenerated desc"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "ASimDnsActivityLogs",
+      "lastDataReceivedQuery": "ASimDnsActivityLogs\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    },
+    {
+      "name": "Event (Microsoft-Windows-DNSServer/Audit)",
+      "lastDataReceivedQuery": "Event\n| where EventLog == \"Microsoft-Windows-DNSServer/Audit\"\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "ASimDnsActivityLogs\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(30d)"
+      ]
+    }
+  ],
+  "availability": { "status": 1, "isPreview": false },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": { "write": true, "read": true, "delete": true }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Windows DNS servers",
+        "description": "Windows Server 2016 or later (2012 R2 with KB2956577), onboarded to Azure Arc with the Azure Monitor Agent (WindowsServerOnPrem solution)."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Foundation",
+      "description": "Onboard every DNS server with the **WindowsServerOnPrem** solution and tag its Arc resource **DnsServer=true**."
+    },
+    {
+      "title": "2. Enable DNS logging",
+      "description": "Run **DNS/Enable-DnsAnalyticalLog.ps1** on every DNS server (analytical log enabled, circular, 1 GB; audit log 256 MB). Check with **DNS/Get-DnsLoggingStatus.ps1**."
+    },
+    {
+      "title": "3. Connector and DCRs",
+      "description": "Install **Windows Server DNS** from Content hub, then run **DCR/deploy-dns-dcr.sh <dcr-rg> <workspace-resource-id>** to deploy the query DCR (with exclusion filters) and the audit DCR and associate both with the tagged servers. For new servers, run **Policy/assign-dns-dcr-policy.sh**."
+    },
+    {
+      "title": "4. Content",
+      "description": "Deploy **Package/mainTemplate.json** (parser, 8 analytic rules, 8 hunting queries) with enableRules=false, validate, set the allow lists, then enable the rules."
+    }
+  ]
+}

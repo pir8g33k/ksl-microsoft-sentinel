@@ -1,0 +1,27 @@
+id: d85cf5c0-b4f9-59b6-a266-26891bef8f94
+name: FortiGate - SSL VPN logins by country
+description: |
+  Lists successful and failed SSL VPN logins by source country and account over 14 days. Look for accounts logging in from countries they never use.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+- T1133
+query: |
+  FortiGateEvents()
+  | where TimeGenerated > ago(14d)
+  | where EventType in ("VpnLogonSuccess", "VpnLogonFailure")
+  | summarize Successes = countif(EventType == "VpnLogonSuccess"), Failures = countif(EventType == "VpnLogonFailure"),
+      Sources = make_set(SrcIpAddr, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by ActorUsername, SrcCountry
+  | order by ActorUsername asc, Successes desc
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+version: 1.0.0

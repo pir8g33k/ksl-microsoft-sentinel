@@ -1,0 +1,86 @@
+{
+  "id": "KslWindowsDomainControllerArcAma",
+  "title": "Active Directory Domain Controllers via AMA (Azure Arc)",
+  "publisher": "ksl-microsoft-sentinel",
+  "descriptionMarkdown": "Collects **Kerberos, NTLM and directory service events** from on-premises **domain controllers** onboarded to **Azure Arc**, through the **Azure Monitor Agent** and a DC-only Data Collection Rule. Events land in **SecurityEvent**; the **ADSecurityEvents** parser extracts the Kerberos and directory fields from EventData for the analytic rules and hunting queries in this solution. Builds on the **WindowsServerOnPrem** solution, which onboards the servers and collects the general Security events.",
+  "additionalRequirementBanner": "Depends on the **ADSecurityEvents** parser (Parsers/ADSecurityEvents.yaml), the DC audit GPO (AuditPolicy/GPO-SETTINGS.md) and the AD SACLs (SACL/Set-DCAuditSacl.ps1). Without the SACLs, DCSync and directory change detections receive no data.",
+  "graphQueries": [
+    {
+      "metricName": "Kerberos and directory events from domain controllers",
+      "legend": "Domain controllers",
+      "baseQuery": "ADSecurityEvents"
+    }
+  ],
+  "sampleQueries": [
+    {
+      "description": "DC events by type (last 24 hours)",
+      "query": "ADSecurityEvents\n| where TimeGenerated > ago(24h)\n| summarize count() by Computer, EventType"
+    },
+    {
+      "description": "Services still issued RC4 tickets",
+      "query": "ADSecurityEvents\n| where EventType == \"KerberosServiceTicket\" and TicketEncryptionType == \"0x17\"\n| summarize Tickets = count() by KerberosService\n| order by Tickets desc"
+    },
+    {
+      "description": "Accounts using directory replication rights",
+      "query": "ADSecurityEvents\n| where EventType == \"DirectoryObjectOperation\" and ReplicationProperties has \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\"\n| summarize count() by SubjectUserName"
+    }
+  ],
+  "dataTypes": [
+    {
+      "name": "SecurityEvent (domain controllers)",
+      "lastDataReceivedQuery": "ADSecurityEvents\n| summarize Time = max(TimeGenerated)\n| where isnotempty(Time)"
+    }
+  ],
+  "connectivityCriterias": [
+    {
+      "type": "IsConnectedQuery",
+      "value": [
+        "ADSecurityEvents\n| summarize LastLogReceived = max(TimeGenerated)\n| project IsConnected = LastLogReceived > ago(30d)"
+      ]
+    }
+  ],
+  "availability": { "status": 1, "isPreview": false },
+  "permissions": {
+    "resourceProvider": [
+      {
+        "provider": "Microsoft.OperationalInsights/workspaces",
+        "permissionsDisplayText": "read and write permissions on the workspace.",
+        "providerDisplayName": "Workspace",
+        "scope": "Workspace",
+        "requiredPermissions": { "write": true, "read": true, "delete": true }
+      }
+    ],
+    "customs": [
+      {
+        "name": "Active Directory",
+        "description": "Domain Admins (or delegated rights) to edit the DC GPO and the SACLs on the domain root, AdminSDHolder and the Policies container."
+      },
+      {
+        "name": "Azure Arc and AMA",
+        "description": "Domain controllers onboarded to Azure Arc with the Azure Monitor Agent (WindowsServerOnPrem solution)."
+      }
+    ]
+  },
+  "instructionSteps": [
+    {
+      "title": "1. Foundation",
+      "description": "Onboard every DC with the **WindowsServerOnPrem** solution (Arc, AMA, foundation Security DCR) and tag each DC's Arc resource **Role=DomainController**."
+    },
+    {
+      "title": "2. Audit policy",
+      "description": "Create the GPO in **AuditPolicy/GPO-SETTINGS.md**, link it to the Domain Controllers OU, and confirm with **AuditPolicy/Get-DCAuditStatus.ps1** on every DC."
+    },
+    {
+      "title": "3. SACLs",
+      "description": "Run **SACL/Set-DCAuditSacl.ps1 -IncludeUserComputerWrites** once per domain as a Domain Admin; verify with **SACL/Get-DCAuditSacl.ps1**."
+    },
+    {
+      "title": "4. DCR",
+      "description": "Run **DCR/deploy-dc-dcr.sh <dcr-rg> <workspace-resource-id>** and, for new DCs, **Policy/assign-dc-dcr-policy.sh**."
+    },
+    {
+      "title": "5. Content",
+      "description": "Deploy **Package/mainTemplate.json** (parser, 10 analytic rules, 8 hunting queries) with enableRules=false, validate, tune, then enable the rules."
+    }
+  ]
+}

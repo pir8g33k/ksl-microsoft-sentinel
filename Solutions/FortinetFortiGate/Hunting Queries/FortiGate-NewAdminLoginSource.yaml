@@ -1,0 +1,34 @@
+id: 66012f92-e524-5bfa-a44e-26fd3f0a9adc
+name: FortiGate - New administrator login source
+description: |
+  Finds administrator logins in the last day from a source IP that has not logged in to that firewall in the previous 14 days.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+query: |
+  let Baseline = FortiGateEvents()
+      | where TimeGenerated between (ago(15d) .. ago(1d))
+      | where EventType == "AdminLogonSuccess"
+      | distinct DvcHostname, SrcIpAddr;
+  FortiGateEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventType == "AdminLogonSuccess"
+  | join kind=leftanti Baseline on DvcHostname, SrcIpAddr
+  | summarize FirstSeen = min(TimeGenerated), Logins = count(), Accounts = make_set(ActorUsername, 10),
+      Interfaces = make_set(AdminInterface, 5)
+      by DvcHostname, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0

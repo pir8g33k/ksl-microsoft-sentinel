@@ -1,0 +1,192 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "FortiGate hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/88c66686-b78d-5d6c-b5f7-3c6516b9a6da')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - Configuration change timeline",
+        "query": "FortiGateEvents()\n| where TimeGenerated > ago(7d)\n| where EventType in (\"ConfigChange\", \"FirmwareChange\")\n| project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,\n    DvcAction, CfgPath, CfgObject, CfgAttribute\n| order by TimeGenerated desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Timeline of every configuration change (FortiOS logs 44546 and 44547) over 7 days: who changed what, from where, through which interface. Compare against change tickets."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence,DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1098,T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/e48461f0-6cf6-57a4-8343-6193dc93845f')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - Failed login summary",
+        "query": "FortiGateEvents()\n| where TimeGenerated > ago(7d)\n| where EventType in (\"AdminLogonFailure\", \"VpnLogonFailure\")\n| summarize Failures = count(), Accounts = make_set(ActorUsername, 20), Days = dcount(bin(TimeGenerated, 1d)),\n    Countries = make_set(SrcCountry, 5)\n    by DvcHostname, SrcIpAddr, EventType\n| order by Failures desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Summarises failed administrator and SSL VPN logins per firewall, source and channel over 7 days, to tune the brute force thresholds and spot slow password spraying."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1110"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/7a89956e-5bfa-5319-a354-477820abd054')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - Top IPS signatures",
+        "query": "FortiGateEvents()\n| where TimeGenerated > ago(7d)\n| where EventType == \"IpsDetection\"\n| summarize Hits = count(), Sources = dcount(SrcIpAddr), Targets = dcount(DstIpAddr),\n    Actions = make_set(DvcAction, 5), Firewalls = make_set(DvcHostname, 10)\n    by ThreatName, ThreatSeverity\n| order by Hits desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "IPS signatures by hit count over 7 days, with severity, action and the number of sources and targets. Helps tune IPS profiles and find attacks that were only monitored, not blocked."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/cf0a0e31-1b43-579e-8dab-89949f2a7e0b')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - Log volume and cost by category",
+        "query": "CommonSecurityLog\n| where TimeGenerated > ago(7d)\n| where DeviceVendor == \"Fortinet\" and DeviceProduct startswith \"Fortigate\"\n| summarize Events = count(), GB = round(sum(_BilledSize) / 1e9, 3) by DeviceName, DeviceEventCategory\n| order by GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Billable ingestion in GB per firewall and log category over 7 days. Use it to decide which traffic logs to filter at the FortiGate or move to a lower-cost table plan. Reads CommonSecurityLog directly because _BilledSize is not carried through the parser."
+          },
+          {
+            "name": "tactics",
+            "value": "Collection"
+          },
+          {
+            "name": "techniques",
+            "value": "T1119"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/66012f92-e524-5bfa-a44e-26fd3f0a9adc')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - New administrator login source",
+        "query": "let Baseline = FortiGateEvents()\n    | where TimeGenerated between (ago(15d) .. ago(1d))\n    | where EventType == \"AdminLogonSuccess\"\n    | distinct DvcHostname, SrcIpAddr;\nFortiGateEvents()\n| where TimeGenerated > ago(1d)\n| where EventType == \"AdminLogonSuccess\"\n| join kind=leftanti Baseline on DvcHostname, SrcIpAddr\n| summarize FirstSeen = min(TimeGenerated), Logins = count(), Accounts = make_set(ActorUsername, 10),\n    Interfaces = make_set(AdminInterface, 5)\n    by DvcHostname, SrcIpAddr",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Finds administrator logins in the last day from a source IP that has not logged in to that firewall in the previous 14 days."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/831bb393-0caa-564f-b726-5b67c6a769e1')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - Top denied sources",
+        "query": "FortiGateEvents()\n| where TimeGenerated > ago(1d)\n| where EventType in (\"TrafficDeny\", \"LocalInDeny\")\n| summarize Denies = count(), DistinctPorts = dcount(DstPortNumber), Ports = make_set(DstPortNumber, 20),\n    Destinations = dcount(DstIpAddr), Countries = make_set(SrcCountry, 3)\n    by SrcIpAddr, EventType\n| top 50 by Denies desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Top 50 sources by denied connections (forward and local-in) over 24 hours, with the ports and destinations they tried. Useful for spotting scanners and misconfigured clients."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance,Discovery"
+          },
+          {
+            "name": "techniques",
+            "value": "T1046,T1595"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/d85cf5c0-b4f9-59b6-a266-26891bef8f94')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "FortiGate - SSL VPN logins by country",
+        "query": "FortiGateEvents()\n| where TimeGenerated > ago(14d)\n| where EventType in (\"VpnLogonSuccess\", \"VpnLogonFailure\")\n| summarize Successes = countif(EventType == \"VpnLogonSuccess\"), Failures = countif(EventType == \"VpnLogonFailure\"),\n    Sources = make_set(SrcIpAddr, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by ActorUsername, SrcCountry\n| order by ActorUsername asc, Successes desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Lists successful and failed SSL VPN logins by source country and account over 14 days. Look for accounts logging in from countries they never use."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078,T1133"
+          }
+        ]
+      }
+    }
+  ]
+}

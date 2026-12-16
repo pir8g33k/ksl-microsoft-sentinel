@@ -1,0 +1,242 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsServerOnPrem hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/64529575-199c-498f-b1b8-c29c37cf4717')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Arc and AMA health by server",
+        "query": "Heartbeat\n| where TimeGenerated > ago(1d)\n| where ResourceProvider =~ \"Microsoft.HybridCompute\" or ComputerEnvironment == \"Non-Azure\"\n| where OSType == \"Windows\"\n| summarize LastHeartbeat = max(TimeGenerated), Category = take_any(Category), Version = take_any(Version),\n    ResourceId = take_any(_ResourceId) by Computer\n| extend MinutesSilent = datetime_diff(\"minute\", now(), LastHeartbeat)\n| order by MinutesSilent desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Lists every non-Azure Windows server reporting through the Azure Monitor Agent with its last heartbeat, agent version and how long it has been silent. Run it first when validating a deployment."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/7d497b60-0b4f-4390-a977-2cb0cc63750c')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Expected Event IDs missing per server",
+        "query": "let Expected = dynamic([4624, 4625, 4648, 4672, 4688, 4697, 4720, 4726, 4728, 4732, 4740, 4756]);\nOnPremWindowsEvents()\n| where TimeGenerated > ago(7d)\n| summarize Seen = make_set(EventID, 100) by Computer\n| extend Missing = set_difference(Expected, Seen)\n| where array_length(Missing) > 0\n| project Computer, Missing, Seen",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Compares the Event IDs each server sent in 7 days with the IDs the DCR collects and the rules need. A missing ID points to an audit policy gap (run AuditPolicy/Get-AuditPolicyStatus.ps1 on that server); 1102 and 4719 are normally absent."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/7c7dfc7b-f2b1-4f87-a7c2-7556f6317021')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Servers in the inventory watchlist that never reported",
+        "query": "let Reporting = Heartbeat\n    | where TimeGenerated > ago(1d)\n    | summarize LastHeartbeat = max(TimeGenerated) by Computer = tolower(Computer);\n_GetWatchlist(\"OnPremWindowsServers\")\n| extend HostName = tolower(tostring(HostName))\n| join kind=leftouter Reporting on $left.HostName == $right.Computer\n| where isnull(LastHeartbeat)\n| project Computer = HostName, Site = tostring(Site), Role = tostring(Role), Criticality = tostring(Criticality)",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Lists servers in the OnPremWindowsServers watchlist with no Heartbeat in 24 hours: not onboarded to Arc yet, AMA missing, or offline. Needs the watchlist in Watchlists/."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/91f49972-8235-44ef-a352-8ab2b87618f3')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Ingestion volume and cost drivers by server",
+        "query": "SecurityEvent\n| where TimeGenerated > ago(7d)\n| where _ResourceId has \"/providers/microsoft.hybridcompute/machines/\"\n| summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3) by Computer, EventID, Activity\n| order by GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Billable GB per server and Event ID over 7 days for SecurityEvent. Use it to spot the noisy servers and Event IDs before tightening the DCR XPath."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1499"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/f77592d6-c272-4b26-bcf2-83585f0d1d60')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Account logging on from a new source",
+        "query": "let Baseline = OnPremWindowsEvents()\n    | where TimeGenerated between (ago(15d) .. ago(1d))\n    | where EventType == \"LogonSuccess\" and LogonType in (2, 10, 11)\n    | distinct TargetAccount, IpAddress;\nOnPremWindowsEvents()\n| where TimeGenerated > ago(1d)\n| where EventType == \"LogonSuccess\" and LogonType in (2, 10, 11)\n| where isnotempty(IpAddress) and IpAddress != \"-\"\n| join kind=leftanti Baseline on TargetAccount, IpAddress\n| summarize FirstSeen = min(TimeGenerated), Logons = count(), Servers = make_set(Computer, 10) by TargetAccount, IpAddress\n| extend Computer = tostring(Servers[0])",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Interactive and RDP logons in the last day from a source IP the account did not use in the previous 14 days. Good for spotting stolen credentials used from a new workstation."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess,LateralMovement"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/a03a1358-fa7f-4426-8684-717d29ed1dd4')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Data freshness per server and table",
+        "query": "union\n    (OnPremWindowsEvents() | where TimeGenerated > ago(1d) | extend Table = \"SecurityEvent\"),\n    (Event | where TimeGenerated > ago(1d) | where _ResourceId has \"/providers/microsoft.hybridcompute/machines/\" | extend Table = \"Event\")\n| summarize LastSeen = max(TimeGenerated), Rows = count() by Computer, Table\n| extend MinutesAgo = datetime_diff(\"minute\", now(), LastSeen)\n| order by Computer asc, Table asc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Shows when each on-premises server last sent Security (SecurityEvent) and System/Application (Event) data, and how many rows in 24 hours. A server with Heartbeat but no SecurityEvent has no associated Security DCR."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/84ae46c9-f314-4ae9-af3c-de557b7e7145')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Rare processes across the server fleet",
+        "query": "OnPremWindowsEvents()\n| where TimeGenerated > ago(7d)\n| where EventType == \"ProcessCreated\"\n| extend Process = tolower(tostring(split(NewProcessName, @\"\\\")[-1]))\n| summarize Servers = dcount(Computer), Executions = count(), Hosts = make_set(Computer, 5),\n    SampleCommandLine = take_any(CommandLine), Parent = take_any(ParentProcessName) by Process\n| where Servers <= 2\n| extend Computer = tostring(Hosts[0])\n| order by Executions asc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Processes (4688) seen on only one or two servers in 7 days, with their parent and a sample command line. Rare binaries on servers are often admin tools dropped by an attacker."
+          },
+          {
+            "name": "tactics",
+            "value": "Execution"
+          },
+          {
+            "name": "techniques",
+            "value": "T1059,T1204"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/629e4f10-5821-49b0-88ba-0d11243d5931')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - RDP logons by source and account",
+        "query": "OnPremWindowsEvents()\n| where TimeGenerated > ago(7d)\n| where EventType in (\"LogonSuccess\", \"LogonFailure\") and LogonType == 10\n| summarize Success = countif(EventType == \"LogonSuccess\"), Failure = countif(EventType == \"LogonFailure\"),\n    FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, TargetAccount, IpAddress\n| extend PublicSource = not(ipv4_is_private(IpAddress)) and isnotempty(IpAddress) and IpAddress != \"-\"\n| order by PublicSource desc, Failure desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Successful and failed Remote Desktop logons (logon type 10) to on-premises servers over 7 days, by source IP and account. Look for public IPs, unexpected admin accounts and servers that should never take RDP."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess,LateralMovement"
+          },
+          {
+            "name": "techniques",
+            "value": "T1021,T1133"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/28e46d68-63f2-40cf-a877-7e944aaba27c')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Windows On-Prem - Services and scheduled tasks created",
+        "query": "OnPremWindowsEvents()\n| where TimeGenerated > ago(7d)\n| where EventType in (\"ServiceInstalled\", \"ScheduledTaskCreated\")\n| project TimeGenerated, Computer, EventType, SubjectAccount, ServiceName, ServiceFileName, Activity\n| order by TimeGenerated desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Timeline of services installed (4697) and scheduled tasks created (4698) on on-premises servers over 7 days. Compare with change tickets; both are common persistence mechanisms."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence"
+          },
+          {
+            "name": "techniques",
+            "value": "T1053,T1543"
+          }
+        ]
+      }
+    }
+  ]
+}

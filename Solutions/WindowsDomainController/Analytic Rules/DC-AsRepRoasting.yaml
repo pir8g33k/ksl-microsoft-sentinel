@@ -1,0 +1,39 @@
+id: 06bb61e8-f4b7-4043-9495-96ed2747d799
+name: "AD DC - AS-REP roasting: TGT issued without pre-authentication"
+description: |
+  Detects successful Kerberos TGT requests (4768) with pre-authentication type 0. Accounts with 'Do not require Kerberos preauthentication' return a crackable AS-REP to anyone who asks; the request and the account setting are both findings.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.004
+query: |
+  ADSecurityEvents
+  | where EventType == "KerberosTGTRequest" and PreAuthType == "0" and ResultCode == "0x0"
+  | summarize Requests = count(), Sources = make_set(ClientAddress, 10),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Computer, TargetUserName, TargetDomainName
+  | extend AccountFullName = strcat(TargetDomainName, "\\", TargetUserName), ClientAddress = tostring(Sources[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientAddress
+version: 1.0.0
+kind: Scheduled

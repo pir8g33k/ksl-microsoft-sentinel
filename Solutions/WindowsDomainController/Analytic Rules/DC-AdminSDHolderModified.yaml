@@ -1,0 +1,37 @@
+id: e9fa4ccb-3c5a-4f23-96b7-2f72bc45aba8
+name: "AD DC - AdminSDHolder object modified"
+description: |
+  Detects any change (5136) to CN=AdminSDHolder,CN=System. Its permissions are copied to every protected account and group by SDProp within an hour, so a single change grants lasting control over Domain Admins and similar groups. Needs Directory Service Changes auditing and the AdminSDHolder SACL.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098
+- T1484
+query: |
+  ADSecurityEvents
+  | where EventType == "DirectoryObjectModified" and ObjectDN has "CN=AdminSDHolder,CN=System"
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectDN, AttributeLDAPDisplayName,
+      OperationType, AttributeValue
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

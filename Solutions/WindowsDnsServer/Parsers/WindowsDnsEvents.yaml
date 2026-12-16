@@ -1,0 +1,47 @@
+id: de9dffb3-0349-4102-a0cc-0a80d5b79c11
+Function:
+  Title: WindowsDnsEvents - Windows DNS server queries and audit changes
+  Version: '1.0.0'
+  LastUpdated: '2026-12-09'
+Category: Microsoft Sentinel Parser
+FunctionName: WindowsDnsEvents
+FunctionAlias: WindowsDnsEvents
+Description: |
+  Returns Windows DNS server activity from two sources with one set of column names:
+
+  Kind == "Query"  ASimDnsActivityLogs, written by the Windows DNS Events via AMA connector
+                   from the DNS analytical log (Event IDs 256-280)
+  Kind == "Audit"  Event rows from the Microsoft-Windows-DNSServer/Audit channel
+                   (Event IDs 513-582: zones, records, forwarders, settings, policies, DNSSEC)
+
+  Added columns
+  DnsServer, QueryName (lower case, no trailing dot), ParentDomain (last two labels),
+  Subdomain (everything left of ParentDomain), QueryTypeName, ResultCode (NOERROR, NXDOMAIN...),
+  DnsResponse, and for audit rows RecordType, RecordName, Zone and UpdateSource parsed from
+  the event text.
+
+  ParentDomain uses the last two labels, so example.com.hk returns com.hk. It is meant for
+  counting subdomains per domain, not as an exact registrable domain.
+FunctionQuery: |
+  let Queries = ASimDnsActivityLogs
+      | extend DnsServer = coalesce(tostring(column_ifexists("DvcHostname", "")),
+                                    tostring(split(_ResourceId, "/")[-1]),
+                                    tostring(column_ifexists("DvcIpAddr", "")))
+      | extend QueryName = tolower(trim_end(@"\.", DnsQuery))
+      | extend Labels = split(QueryName, ".")
+      | extend ParentDomain = iff(array_length(Labels) >= 2, strcat(tostring(Labels[-2]), ".", tostring(Labels[-1])), QueryName)
+      | extend Subdomain = iff(strlen(QueryName) > strlen(ParentDomain), substring(QueryName, 0, strlen(QueryName) - strlen(ParentDomain) - 1), "")
+      | project TimeGenerated, Kind = "Query", DnsServer, EventID = toint(EventOriginalType),
+          SrcIpAddr, QueryName, ParentDomain, Subdomain, QueryTypeName = DnsQueryTypeName,
+          ResultCode = EventResultDetails, DnsResponse = tostring(column_ifexists("DnsResponseName", "")),
+          Description = "", RecordType = "", RecordName = "", Zone = "", UpdateSource = "";
+  let Audit = Event
+      | where EventLog == "Microsoft-Windows-DNSServer/Audit"
+      | project TimeGenerated, Kind = "Audit", DnsServer = Computer, EventID,
+          SrcIpAddr = "", QueryName = "", ParentDomain = "", Subdomain = "", QueryTypeName = "",
+          ResultCode = "", DnsResponse = "", Description = RenderedDescription,
+          RecordType = extract(@"type (\w+),", 1, RenderedDescription),
+          RecordName = tolower(extract(@"name ([^,]+),", 1, RenderedDescription)),
+          Zone = tolower(extract(@"zone ([^\s]+?)\.?(\s|$)", 1, RenderedDescription)),
+          UpdateSource = extract(@"IP Address ([0-9a-fA-F\.:]+)", 1, RenderedDescription);
+  union Queries, Audit

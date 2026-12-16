@@ -1,0 +1,24 @@
+id: 4c4794e1-64ac-4824-a0d9-1e675b9bdb30
+name: Windows - Event ingestion volume by server
+description: |
+  Shows billable SecurityEvent and Event volume per server per day over 7 days, to check what the XPath filters cost and find noisy servers.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  union withsource = TableName SecurityEvent, Event
+  | where TimeGenerated > ago(7d)
+  | where _IsBillable == true
+  | summarize IngestedMB = round(sum(_BilledSize) / 1024 / 1024, 2) by Computer, TableName, Day = bin(TimeGenerated, 1d)
+  | order by Day desc, IngestedMB desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

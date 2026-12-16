@@ -1,0 +1,217 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "WindowsDomainController hunting queries. Deploy parser.json first."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/210eb66f-63e8-4f81-a253-dcb9bc0f9ba6')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Directory changes by actor",
+        "query": "ADSecurityEvents\n| where TimeGenerated > ago(7d)\n| where EventType in (\"DirectoryObjectModified\", \"DirectoryObjectCreated\", \"DirectoryObjectDeleted\")\n| where SubjectUserName !endswith \"$\"\n| project TimeGenerated, Computer, SubjectUserName, EventType, ObjectClass, ObjectDN, AttributeLDAPDisplayName,\n    OperationType, AttributeValue\n| order by TimeGenerated desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Timeline of directory object changes (5136, 5137, 5141) over 7 days by the account that made them, object class and attribute. Useful during an investigation to see everything one compromised admin changed."
+          },
+          {
+            "name": "tactics",
+            "value": "Persistence,DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1098,T1484"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/7405755a-45ce-473e-b1e0-10dcbdab085a')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Event coverage per domain controller",
+        "query": "let Expected = dynamic([4662, 4768, 4769, 4771, 4776]);\nADSecurityEvents\n| where TimeGenerated > ago(1d)\n| summarize Seen = make_set(EventID, 50), Events = count() by Computer\n| extend Missing = set_difference(Expected, Seen)\n| order by array_length(Missing) desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Event IDs each DC sent in 24 hours, compared with the IDs the detections expect. A DC missing 4768/4771/4776 has a Kerberos audit gap; a multi-DC domain with no 4662 has no replication SACL."
+          },
+          {
+            "name": "tactics",
+            "value": "DefenseEvasion"
+          },
+          {
+            "name": "techniques",
+            "value": "T1562"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/c5ec015a-2047-49e8-bf98-55eccb120c7a')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Kerberos failures by result code",
+        "query": "ADSecurityEvents\n| where TimeGenerated > ago(1d)\n| where EventType in (\"KerberosPreAuthFailed\", \"KerberosTGTRequest\") and ResultCode != \"0x0\"\n| extend Reason = case(ResultCode == \"0x18\", \"Bad password\", ResultCode == \"0x12\", \"Disabled, locked or restricted\",\n    ResultCode == \"0x17\", \"Password expired\", ResultCode == \"0x25\", \"Clock skew\", ResultCode == \"0x6\", \"Unknown user\",\n    ResultCode == \"0x24\", \"Invalid PKINIT certificate\", \"Other\")\n| summarize Failures = count(), Accounts = dcount(TargetUserName), Sources = dcount(ClientAddress),\n    TopSources = make_set(ClientAddress, 10), DCs = make_set(Computer, 5) by ResultCode, Reason\n| extend Computer = tostring(DCs[0])\n| order by Failures desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Kerberos pre-auth failures (4771) and TGT failures (4768) over 24 hours by result code: 0x18 bad password, 0x12 account disabled or locked, 0x17 password expired, 0x25 clock skew, 0x6 unknown user. A spike of 0x6 from one source is user enumeration."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess,Discovery"
+          },
+          {
+            "name": "techniques",
+            "value": "T1087,T1110"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/fbc06b5c-2cc8-4e2f-a8b0-a15ca8d94695')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Accounts authenticating without Kerberos pre-authentication",
+        "query": "ADSecurityEvents\n| where TimeGenerated > ago(30d)\n| where EventType == \"KerberosTGTRequest\" and PreAuthType == \"0\"\n| summarize Requests = count(), Sources = make_set(ClientAddress, 10), LastSeen = max(TimeGenerated),\n    DCs = make_set(Computer, 5) by TargetUserName, TargetDomainName\n| extend Computer = tostring(DCs[0])",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Accounts that received a TGT without pre-authentication in 30 days. Each one has 'Do not require Kerberos preauthentication' set and is exposed to AS-REP roasting. Confirm with Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true'."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1558"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/345d5355-f5d7-4330-9b6a-a3f1b631b864')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - NTLM authentication failures by source workstation",
+        "query": "ADSecurityEvents\n| where TimeGenerated > ago(7d)\n| where EventType == \"NtlmValidation\" and ResultCode != \"0x0\"\n| summarize Failures = count(), Accounts = dcount(TargetUserName), SampleAccounts = make_set(TargetUserName, 10),\n    Codes = make_set(ResultCode, 5), DCs = make_set(Computer, 5) by NtlmWorkstation\n| extend Computer = tostring(DCs[0])\n| order by Failures desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "NTLM validation failures (4776) by source workstation and account over 7 days. Use it to find legacy applications still using NTLM and sources guessing passwords over NTLM. Collect successful 4776 too if you are planning to restrict NTLM."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1110"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/8529f7a3-2742-48f8-81eb-5ed9a9f426c0')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Services still issued RC4 tickets",
+        "query": "ADSecurityEvents\n| where TimeGenerated > ago(7d)\n| where EventType == \"KerberosServiceTicket\" and TicketEncryptionType == \"0x17\"\n| summarize Tickets = count(), Requesters = dcount(TargetUserName), SampleRequesters = make_set(TargetUserName, 10),\n    LastSeen = max(TimeGenerated), DCs = make_set(Computer, 5) by KerberosService\n| extend Computer = tostring(DCs[0])\n| order by Tickets desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "RC4 (0x17) service tickets by service over 7 days. Each service listed is a Kerberoasting target that cracks fast; set msDS-SupportedEncryptionTypes to AES on the account and rotate its password."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1558"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/407490ff-d985-4132-b414-a64bf9381760')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Replication rights used, by account",
+        "query": "let ReplicationRights = dynamic([\"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2\",\n    \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\", \"89e95b76-444d-4c62-991a-0facbeda640c\"]);\nADSecurityEvents\n| where TimeGenerated > ago(7d)\n| where EventType == \"DirectoryObjectOperation\" and ReplicationProperties has_any (ReplicationRights)\n| summarize Operations = count(), LastSeen = max(TimeGenerated), DCs = make_set(Computer, 5)\n    by SubjectUserName, SubjectDomainName, IsComputerAccount = SubjectUserName endswith \"$\"\n| extend Computer = tostring(DCs[0])\n| order by IsComputerAccount asc, Operations desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Every account that used directory replication rights (4662) in 7 days. Expect only DC computer accounts and the Entra Connect sync account; use this list to fill AllowedReplicators in the DCSync rule."
+          },
+          {
+            "name": "tactics",
+            "value": "CredentialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1003"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/183d56c8-f3ae-43fc-b985-27ae2cec4493')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "AD DC - Ingestion volume by DC and Event ID",
+        "query": "let DCs = ADSecurityEvents | where TimeGenerated > ago(7d) | distinct Computer;\nSecurityEvent\n| where TimeGenerated > ago(7d)\n| where Computer in (DCs)\n| summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3) by Computer, EventID, Activity\n| order by GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Billable GB per domain controller and Event ID over 7 days, for SecurityEvent rows from Arc machines tagged as DCs in this solution's DCR. Run it before and after tightening XPath or SACLs."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1499"
+          }
+        ]
+      }
+    }
+  ]
+}

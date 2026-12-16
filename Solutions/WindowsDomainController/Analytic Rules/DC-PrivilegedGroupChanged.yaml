@@ -1,0 +1,38 @@
+id: 5bb83304-68a5-491b-850e-64e81ca072b3
+name: "AD DC - Privileged group properties changed"
+description: |
+  Detects changes (4735, 4737) to the properties of a built-in privileged group such as Domain Admins, Enterprise Admins or DnsAdmins: name, scope, SID history or description. Membership changes are covered by the foundation rule 'Member added to a privileged group'.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098
+query: |
+  let PrivilegedGroups = dynamic(["Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators",
+      "Account Operators", "Backup Operators", "Server Operators", "Print Operators", "DnsAdmins",
+      "Group Policy Creator Owners", "Enterprise Key Admins", "Key Admins", "Cert Publishers"]);
+  ADSecurityEvents
+  | where EventType == "SecurityGroupChanged" and TargetUserName in~ (PrivilegedGroups)
+  | project TimeGenerated, Computer, Group = TargetUserName, SubjectUserName, SubjectDomainName, Activity, EventData
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,31 @@
+id: 05bc53e2-ef21-5e78-8c1a-1df7071e4615
+name: Imperva - Most targeted URLs
+description: |
+  URLs that drew the most attack traffic over 7 days, with how many distinct sources hit them. Shows which application endpoints attackers focus on.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(7d)
+  | where IsAttack
+  | extend Path = tostring(split(Url, "?")[0])
+  | summarize Attacks = count(), Sources = dcount(SrcIpAddr), AttackTypes = make_set(EventName, 10),
+      Allowed = countif(EventResult == "Allowed")
+      by SiteName, Path
+  | top 50 by Attacks desc
+version: 1.0.0

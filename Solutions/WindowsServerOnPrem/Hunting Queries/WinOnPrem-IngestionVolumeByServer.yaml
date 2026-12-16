@@ -1,0 +1,24 @@
+id: 91f49972-8235-44ef-a352-8ab2b87618f3
+name: Windows On-Prem - Ingestion volume and cost drivers by server
+description: |
+  Billable GB per server and Event ID over 7 days for SecurityEvent. Use it to spot the noisy servers and Event IDs before tightening the DCR XPath.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(7d)
+  | where _ResourceId has "/providers/microsoft.hybridcompute/machines/"
+  | summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3) by Computer, EventID, Activity
+  | order by GB desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

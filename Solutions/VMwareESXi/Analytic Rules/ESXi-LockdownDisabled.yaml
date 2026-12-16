@@ -1,0 +1,38 @@
+id: 5e93d4de-923d-52f8-a39b-2de44c655d4c
+name: ESXi - Lockdown mode disabled
+description: |
+  Detects lockdown mode being turned off on an ESXi host, which re-opens direct access to the host outside vCenter.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: |
+  ESXiEvents()
+  | where EventType == "LockdownDisabled"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

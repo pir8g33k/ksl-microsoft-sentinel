@@ -1,0 +1,31 @@
+id: 3007ff2d-0788-4162-a5d2-6aefff422fc9
+name: Linux On-Prem - Account and persistence changes timeline
+description: |
+  Timeline of users created and deleted, group membership changes, password changes, su sessions and crontab changes over 7 days. Review it against change tickets.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1136.001
+- T1098
+- T1053.003
+query: |
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("UserCreated", "UserDeleted", "GroupMemberAdded", "PasswordChanged", "SuSession", "CrontabChanged")
+  | project TimeGenerated, Computer, EventType, TargetUser, ActorUser, GroupName, SyslogMessage
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+version: 1.0.0

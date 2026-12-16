@@ -1,0 +1,21 @@
+id: 7a89956e-5bfa-5319-a354-477820abd054
+name: FortiGate - Top IPS signatures
+description: |
+  IPS signatures by hit count over 7 days, with severity, action and the number of sources and targets. Helps tune IPS profiles and find attacks that were only monitored, not blocked.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  FortiGateEvents()
+  | where TimeGenerated > ago(7d)
+  | where EventType == "IpsDetection"
+  | summarize Hits = count(), Sources = dcount(SrcIpAddr), Targets = dcount(DstIpAddr),
+      Actions = make_set(DvcAction, 5), Firewalls = make_set(DvcHostname, 10)
+      by ThreatName, ThreatSeverity
+  | order by Hits desc
+version: 1.0.0

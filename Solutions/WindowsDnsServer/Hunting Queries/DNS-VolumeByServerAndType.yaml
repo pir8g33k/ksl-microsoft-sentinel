@@ -1,0 +1,24 @@
+id: 412b7113-87fe-4920-a284-fa2ce4f7bd36
+name: "Windows DNS - Ingestion volume by DNS server and event type"
+description: |
+  Billable GB and events per DNS server and analytical event type over 7 days. Use it before and after changing the exclusion filters; 256, 260, 261, 279 and 280 should be absent when the recommended filters are in place.
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: |
+  ASimDnsActivityLogs
+  | where TimeGenerated > ago(7d)
+  | summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3)
+      by DnsServer = tostring(split(_ResourceId, "/")[-1]), EventOriginalType
+  | order by GB desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0

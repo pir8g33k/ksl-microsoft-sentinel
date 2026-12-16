@@ -1,0 +1,25 @@
+id: 7405755a-45ce-473e-b1e0-10dcbdab085a
+name: "AD DC - Event coverage per domain controller"
+description: |
+  Event IDs each DC sent in 24 hours, compared with the IDs the detections expect. A DC missing 4768/4771/4776 has a Kerberos audit gap; a multi-DC domain with no 4662 has no replication SACL.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.002
+query: |
+  let Expected = dynamic([4662, 4768, 4769, 4771, 4776]);
+  ADSecurityEvents
+  | where TimeGenerated > ago(1d)
+  | summarize Seen = make_set(EventID, 50), Events = count() by Computer
+  | extend Missing = set_difference(Expected, Seen)
+  | order by array_length(Missing) desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

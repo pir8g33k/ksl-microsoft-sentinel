@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "ADSecurityEvents parser (KQL function) used by the rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/ADSecurityEvents')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "ADSecurityEvents - Kerberos and directory service events from domain controllers",
+        "query": "SecurityEvent\n| where EventID in (4662, 4706, 4713, 4716, 4735, 4737, 4741, 4742, 4743, 4768, 4769, 4771, 4776, 5136, 5137, 5141)\n| extend ED = parse_xml(EventData)\n| mv-apply D = ED.EventData.Data on (\n    summarize F = make_bag(bag_pack(tostring(D[\"@Name\"]), tostring(D[\"#text\"])))\n  )\n| extend EventType = case(\n    EventID == 4768, \"KerberosTGTRequest\",\n    EventID == 4769, \"KerberosServiceTicket\",\n    EventID == 4771, \"KerberosPreAuthFailed\",\n    EventID == 4776, \"NtlmValidation\",\n    EventID == 4662, \"DirectoryObjectOperation\",\n    EventID == 5136, \"DirectoryObjectModified\",\n    EventID == 5137, \"DirectoryObjectCreated\",\n    EventID == 5141, \"DirectoryObjectDeleted\",\n    EventID == 4741, \"ComputerAccountCreated\",\n    EventID == 4742, \"ComputerAccountChanged\",\n    EventID == 4743, \"ComputerAccountDeleted\",\n    EventID in (4735, 4737), \"SecurityGroupChanged\",\n    EventID == 4706, \"TrustCreated\",\n    EventID == 4716, \"TrustModified\",\n    EventID == 4713, \"KerberosPolicyChanged\",\n    \"Other\")\n| extend TicketEncryptionType = tostring(F.TicketEncryptionType),\n    TicketOptions = tostring(F.TicketOptions),\n    PreAuthType = tostring(F.PreAuthType),\n    ResultCode = tolower(tostring(F.Status)),\n    KerberosService = tostring(F.ServiceName),\n    ClientAddress = trim_start(@\"::ffff:\", tostring(F.IpAddress)),\n    ClientPort = tostring(F.IpPort),\n    NtlmWorkstation = tostring(F.Workstation),\n    ObjectDN = tostring(F.ObjectDN),\n    ObjectGUID = tostring(F.ObjectGUID),\n    ObjectClass = tostring(F.ObjectClass),\n    AttributeLDAPDisplayName = tostring(F.AttributeLDAPDisplayName),\n    AttributeValue = tostring(F.AttributeValue),\n    OperationType = tostring(F.OperationType),\n    ReplicationProperties = tostring(F.Properties),\n    SamAccountNameChanged = tostring(F.SamAccountName)\n| project-away ED, F\n",
+        "functionAlias": "ADSecurityEvents",
+        "version": 2
+      }
+    }
+  ]
+}

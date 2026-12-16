@@ -1,0 +1,28 @@
+id: 210eb66f-63e8-4f81-a253-dcb9bc0f9ba6
+name: "AD DC - Directory changes by actor"
+description: |
+  Timeline of directory object changes (5136, 5137, 5141) over 7 days by the account that made them, object class and attribute. Useful during an investigation to see everything one compromised admin changed.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- Persistence
+- DefenseEvasion
+relevantTechniques:
+- T1098
+- T1484
+query: |
+  ADSecurityEvents
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("DirectoryObjectModified", "DirectoryObjectCreated", "DirectoryObjectDeleted")
+  | where SubjectUserName !endswith "$"
+  | project TimeGenerated, Computer, SubjectUserName, EventType, ObjectClass, ObjectDN, AttributeLDAPDisplayName,
+      OperationType, AttributeValue
+  | order by TimeGenerated desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

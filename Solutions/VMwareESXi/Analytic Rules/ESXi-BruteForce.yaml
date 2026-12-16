@@ -1,0 +1,42 @@
+id: 4d9aa731-5527-5eca-95fb-c910724829d8
+name: ESXi - Multiple failed logins (brute force)
+description: |
+  Detects 10 or more failed logins against an ESXi host from one source within 10 minutes, across SSH, the Host Client and the API.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  let Threshold = 10;
+  ESXiEvents()
+  | where EventType == "LogonFailure"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),
+              TargetAccounts = make_set(ActorUsername, 10), Processes = make_set(Process, 5)
+      by DvcHostname, SrcIpAddr
+  | where Failures >= Threshold
+  | extend ActorUsername = tostring(TargetAccounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

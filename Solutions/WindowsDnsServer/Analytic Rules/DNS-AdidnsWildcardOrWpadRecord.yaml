@@ -1,0 +1,37 @@
+id: 6733bb59-ae69-451e-9634-53e3301df1ad
+name: "Windows DNS - Wildcard, WPAD or ISATAP record created (ADIDNS abuse)"
+description: |
+  Detects creation (515, 519) of a wildcard (*), wpad or isatap record. Any authenticated user can add records to AD-integrated zones by default; a wildcard catches every non-existent name and a wpad record can push a malicious proxy configuration to clients.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: KslWindowsDnsServerArcAma
+  dataTypes:
+  - Event
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- Collection
+relevantTechniques:
+- T1557
+- T1565.002
+query: |
+  WindowsDnsEvents
+  | where Kind == "Audit" and EventID in (515, 519)
+  | where RecordName in ("*", "wpad", "isatap") or RecordName startswith "*." or RecordName startswith "wpad." or RecordName startswith "isatap."
+  | project TimeGenerated, DnsServer, EventID, RecordType, RecordName, Zone, UpdateSource, Description
+  | extend SrcIpAddr = UpdateSource
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

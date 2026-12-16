@@ -1,0 +1,25 @@
+id: 183d56c8-f3ae-43fc-b985-27ae2cec4493
+name: "AD DC - Ingestion volume by DC and Event ID"
+description: |
+  Billable GB per domain controller and Event ID over 7 days, for SecurityEvent rows from Arc machines tagged as DCs in this solution's DCR. Run it before and after tightening XPath or SACLs.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: |
+  let DCs = ADSecurityEvents | where TimeGenerated > ago(7d) | distinct Computer;
+  SecurityEvent
+  | where TimeGenerated > ago(7d)
+  | where Computer in (DCs)
+  | summarize Events = count(), GB = round(sum(_BilledSize) / 1024.0 / 1024 / 1024, 3) by Computer, EventID, Activity
+  | order by GB desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

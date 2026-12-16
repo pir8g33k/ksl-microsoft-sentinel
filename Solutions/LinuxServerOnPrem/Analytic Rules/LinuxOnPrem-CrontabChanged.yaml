@@ -1,0 +1,37 @@
+id: bc1c7d63-442a-486f-97fc-aeedbbfc3a7d
+name: Linux On-Prem - Crontab replaced or edited
+description: |
+  Detects a user's crontab being replaced, edited or deleted through the crontab command. Cron is a common Linux persistence mechanism. Files dropped straight into /etc/cron.d are not logged by cron; use auditd or file integrity monitoring for those.
+severity: Low
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1053.003
+query: |
+  let ExcludedUsers = dynamic([]);   // add automation accounts that manage crontabs
+  OnPremLinuxSyslog()
+  | where EventType == "CrontabChanged"
+  | where TargetUser !in (ExcludedUsers)
+  | extend Action = extract(@"\) (REPLACE|DELETE|BEGIN EDIT) \(", 1, SyslogMessage)
+  | project TimeGenerated, Computer, TargetUser, ActorUser, Action, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+version: 1.0.0
+kind: Scheduled

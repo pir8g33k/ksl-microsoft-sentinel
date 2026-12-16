@@ -1,0 +1,42 @@
+id: 2ae9bbc3-4eb6-577d-945b-27b9d197ef51
+name: FortiGate - New administrator account created
+description: |
+  Detects creation of a FortiGate administrator account (configuration change on system.admin). A common persistence step after a firewall compromise.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1136
+- T1098
+query: |
+  FortiGateEvents()
+  | where EventType == "ConfigChange"
+  | where CfgPath == "system.admin"
+  | where DvcAction in ("add", "added") or Message has "Add"
+  | project TimeGenerated, DvcHostname, Vdom, ActorUsername, SrcIpAddr, AdminInterface,
+      NewAdmin = CfgObject, CfgAttribute, Message
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

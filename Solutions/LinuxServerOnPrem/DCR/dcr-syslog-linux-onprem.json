@@ -1,0 +1,120 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Data collection rule (Syslog via AMA) for the logs of on-premises Linux servers onboarded to Azure Arc. Three facility groups with their own minimum level keep the security events and drop most of the noise. Sends to the Syslog table of a Microsoft Sentinel workspace."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-syslog-linux-onprem",
+      "metadata": { "description": "Name of the data collection rule." }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Region. Must match the Log Analytics workspace region." }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the Microsoft Sentinel Log Analytics workspace." }
+    },
+    "securityFacilities": {
+      "type": "array",
+      "defaultValue": [ "auth", "authpriv" ],
+      "metadata": { "description": "Facilities for SSH, sudo, su, useradd, usermod and passwd. Every analytic rule depends on these." }
+    },
+    "securityMinimumLevel": {
+      "type": "string",
+      "defaultValue": "Info",
+      "allowedValues": [ "Debug", "Info", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency" ],
+      "metadata": { "description": "Lowest severity collected for the security facilities. Keep Info: successful SSH logons and sudo commands are logged at Info." }
+    },
+    "activityFacilities": {
+      "type": "array",
+      "defaultValue": [ "cron", "user" ],
+      "metadata": { "description": "Facilities for crontab changes and messages from user-space tools (logger)." }
+    },
+    "activityMinimumLevel": {
+      "type": "string",
+      "defaultValue": "Info",
+      "allowedValues": [ "Debug", "Info", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency" ],
+      "metadata": { "description": "Lowest severity for the activity facilities. crontab REPLACE is logged at Info; raise to Notice to drop routine cron job runs if you do not use the crontab rule." }
+    },
+    "systemFacilities": {
+      "type": "array",
+      "defaultValue": [ "daemon", "kern", "syslog" ],
+      "metadata": { "description": "Facilities for services, kernel and the syslog daemon itself (rsyslog and AMA stop messages)." }
+    },
+    "systemMinimumLevel": {
+      "type": "string",
+      "defaultValue": "Info",
+      "allowedValues": [ "Debug", "Info", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency" ],
+      "metadata": { "description": "Lowest severity for the system facilities. Info is needed for the 'logging service stopped' rule (systemd logs stops at Info); use Warning to save cost if you do not deploy that rule." }
+    }
+  },
+  "variables": {
+    "allLevels": [ "Debug", "Info", "Notice", "Warning", "Error", "Critical", "Alert", "Emergency" ],
+    "securityLevels": "[skip(variables('allLevels'), indexOf(variables('allLevels'), parameters('securityMinimumLevel')))]",
+    "activityLevels": "[skip(variables('allLevels'), indexOf(variables('allLevels'), parameters('activityMinimumLevel')))]",
+    "systemLevels": "[skip(variables('allLevels'), indexOf(variables('allLevels'), parameters('systemMinimumLevel')))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Linux",
+      "tags": {
+        "solution": "LinuxServerOnPrem",
+        "source": "ksl-microsoft-sentinel"
+      },
+      "properties": {
+        "description": "On-prem Linux servers (Azure Arc) Syslog via AMA",
+        "dataSources": {
+          "syslog": [
+            {
+              "name": "linuxSecurity",
+              "streams": [ "Microsoft-Syslog" ],
+              "facilityNames": "[parameters('securityFacilities')]",
+              "logLevels": "[variables('securityLevels')]"
+            },
+            {
+              "name": "linuxActivity",
+              "streams": [ "Microsoft-Syslog" ],
+              "facilityNames": "[parameters('activityFacilities')]",
+              "logLevels": "[variables('activityLevels')]"
+            },
+            {
+              "name": "linuxSystem",
+              "streams": [ "Microsoft-Syslog" ],
+              "facilityNames": "[parameters('systemFacilities')]",
+              "logLevels": "[variables('systemLevels')]"
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Microsoft-Syslog" ],
+            "destinations": [ "sentinelWorkspace" ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}

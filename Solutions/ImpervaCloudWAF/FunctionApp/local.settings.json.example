@@ -1,0 +1,17 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "IMPERVA_LOG_SERVER_URL": "https://logs1.incapsula.com/<accountId>_<configId>/",
+    "IMPERVA_API_ID": "<SIEM API ID>",
+    "IMPERVA_API_KEY": "<SIEM API key>",
+    "AZURE_TENANT_ID": "<tenant id from the push connector page>",
+    "PUSH_APP_ID": "<application id from the push connector page>",
+    "PUSH_APP_SECRET": "<application secret from the push connector page>",
+    "DCE_URI": "https://<dce>.<region>-1.ingest.monitor.azure.com",
+    "DCR_IMMUTABLE_ID": "dcr-<id>",
+    "STREAM_NAME": "Custom-ImpervaWAFPush",
+    "MAX_RUN_SECONDS": "240"
+  }
+}

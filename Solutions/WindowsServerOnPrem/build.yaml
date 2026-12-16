@@ -1,0 +1,4 @@
+# Settings for tools/build_package.py
+mainParser: OnPremWindowsEvents
+title: On-Prem Windows Server (Azure Arc + AMA) for Microsoft Sentinel
+shortName: WindowsServerOnPrem

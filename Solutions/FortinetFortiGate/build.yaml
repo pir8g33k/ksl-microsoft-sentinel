@@ -1,0 +1,4 @@
+# Settings for tools/build_package.py
+mainParser: FortiGateEvents
+title: Fortinet FortiGate for Microsoft Sentinel
+shortName: FortiGate

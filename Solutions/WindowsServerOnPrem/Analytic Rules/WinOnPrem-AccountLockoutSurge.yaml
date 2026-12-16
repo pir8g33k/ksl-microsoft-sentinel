@@ -1,0 +1,34 @@
+id: 0d18a06f-f939-4f94-9ba4-5edca9e188fa
+name: Windows On-Prem - Surge of account lockouts
+description: |
+  Detects 5 or more distinct accounts locked out (4740) within 30 minutes. A burst of lockouts usually means password spraying, a brute force tool, or a service running with an old password.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 30m
+queryPeriod: 30m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- Impact
+relevantTechniques:
+- T1110
+- T1531
+query: |
+  let LockoutThreshold = 5;
+  OnPremWindowsEvents()
+  | where EventType == "AccountLockedOut"
+  | summarize LockedAccounts = dcount(TargetAccount), Accounts = make_set(TargetAccount, 50),
+      StartTime = min(TimeGenerated), EndTime = max(TimeGenerated) by Computer
+  | where LockedAccounts >= LockoutThreshold
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
+kind: Scheduled

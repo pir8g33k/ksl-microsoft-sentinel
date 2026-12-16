@@ -1,0 +1,24 @@
+id: 33b35e63-81c3-5a75-be2b-e7b1ce7b9ca1
+name: ESXi - VM power activity per host
+description: |
+  Hourly count of VM power-on and power-off events per host over 7 days, to baseline normal activity and spot unusual bursts.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- Impact
+relevantTechniques:
+- T1529
+query: |
+  ESXiEvents(7d)
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("VmPoweredOn", "VmPoweredOff")
+  | summarize Events = count(), Vms = make_set(VmName, 50) by DvcHostname, EventType, bin(TimeGenerated, 1h)
+  | order by Events desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0

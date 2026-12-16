@@ -1,0 +1,32 @@
+id: 4fec5fe5-40c9-4db6-bd89-ed24138bd11c
+name: "Windows DNS - Zone deleted or zone transfer or update setting changed"
+description: |
+  Detects a DNS zone being deleted (513) or a zone setting change (514) that touches zone transfers or dynamic updates. Allowing transfers to any server exposes the whole zone; allowing nonsecure updates lets anyone register records.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: KslWindowsDnsServerArcAma
+  dataTypes:
+  - Event
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+- DefenseEvasion
+relevantTechniques:
+- T1485
+- T1562
+query: |
+  WindowsDnsEvents
+  | where Kind == "Audit"
+  | where EventID == 513 or (EventID == 514 and Description has_any ("SecureSecondaries", "ZoneTransfer", "AllowUpdate", "Notify"))
+  | project TimeGenerated, DnsServer, EventID, Zone, Description
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0
+kind: Scheduled

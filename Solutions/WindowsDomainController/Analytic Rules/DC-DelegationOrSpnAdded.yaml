@@ -1,0 +1,42 @@
+id: f674d26a-fcda-4569-b38d-924568f07427
+name: "AD DC - Delegation, SPN or UAC flag added to an account"
+description: |
+  Detects values added (5136, %%14674) to msDS-AllowedToActOnBehalfOfOtherIdentity (resource-based constrained delegation), msDS-AllowedToDelegateTo (constrained delegation), servicePrincipalName (targeted Kerberoasting) or userAccountControl by a user account. Needs the descendant user and computer write SACL (SACL/Set-DCAuditSacl.ps1 -IncludeUserComputerWrites).
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- Persistence
+- CredentialAccess
+relevantTechniques:
+- T1134.001
+- T1558.003
+- T1098
+query: |
+  ADSecurityEvents
+  | where EventType == "DirectoryObjectModified" and OperationType == "%%14674"
+  | where AttributeLDAPDisplayName in ("msDS-AllowedToActOnBehalfOfOtherIdentity", "msDS-AllowedToDelegateTo",
+      "servicePrincipalName", "userAccountControl")
+  | where SubjectUserName !endswith "$"
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectDN, ObjectClass,
+      AttributeLDAPDisplayName, AttributeValue
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

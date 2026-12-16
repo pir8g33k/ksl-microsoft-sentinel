@@ -1,0 +1,16 @@
+# ALTERNATIVE to 15-esxi-custom-partition.conf. Do not install both.
+# Use this only if you do NOT want a local copy of ESXi logs on the forwarder.
+# Install as /etc/rsyslog.d/20-drop-remote-local.conf
+#
+# Stops remote (ESXi) messages being written to /var/log/syslog or
+# /var/log/messages after they have been handed to the Azure Monitor Agent.
+# A full disk stops AMA, and ESXi is chatty.
+#
+# Ordering matters: rsyslog reads /etc/rsyslog.d/ in file-name order.
+#   10-azuremonitoragent-omfwd.conf   <- written by AMA when the DCR is assigned
+#   20-drop-remote-local.conf         <- this file
+#   50-default.conf                   <- distro default local files
+# Check the AMA file name on your forwarder with: ls /etc/rsyslog.d/
+# If it sorts after 20, rename this file so it sorts after the AMA file.
+
+if $fromhost-ip != '127.0.0.1' then stop

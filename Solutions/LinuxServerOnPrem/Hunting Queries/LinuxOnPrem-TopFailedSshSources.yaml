@@ -1,0 +1,30 @@
+id: e6dc9d97-e2b6-4618-8f47-63fb2455a15f
+name: Linux On-Prem - Top failed SSH sources across the fleet
+description: |
+  Ranks source IPs by failed and invalid-user SSH attempts over 7 days, with the servers and usernames they tried. Internal sources here are often vulnerability scanners or misconfigured automation; anything else deserves a look.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- CredentialAccess
+- Discovery
+relevantTechniques:
+- T1110
+- T1046
+query: |
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(7d)
+  | where EventType in ("SshLogonFailure", "SshInvalidUser")
+  | summarize Attempts = count(), Servers = dcount(Computer), Users = dcount(TargetUser),
+      SampleUsers = make_set(TargetUser, 15), SampleServers = make_set(Computer, 15),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SrcIp
+  | extend Internal = ipv4_is_private(SrcIp)
+  | order by Attempts desc
+  | take 50
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0

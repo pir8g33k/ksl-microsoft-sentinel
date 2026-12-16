@@ -1,0 +1,40 @@
+id: ff1ce9e6-2736-4b70-8514-4fca463f9ee5
+name: "AD DC - DCSync: directory replication by an account that is not a DC"
+description: |
+  Detects use of the directory replication rights (DS-Replication-Get-Changes, -All, -In-Filtered-Set) in 4662 by an account that is not a domain controller computer account. DCSync pulls password hashes, including krbtgt. Needs Directory Service Access auditing and the replication SACL on the domain root (SACL/Set-DCAuditSacl.ps1). Add your Entra Connect sync account to AllowedReplicators.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.006
+query: |
+  let ReplicationRights = dynamic(["1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2", "89e95b76-444d-4c62-991a-0facbeda640c"]);
+  let AllowedReplicators = dynamic(["MSOL_", "AAD_"]);
+  ADSecurityEvents
+  | where EventType == "DirectoryObjectOperation" and ReplicationProperties has_any (ReplicationRights)
+  | where SubjectUserName !endswith "$"
+  | where not(SubjectUserName has_any (AllowedReplicators))
+  | summarize Operations = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Computer, SubjectUserName, SubjectDomainName, SubjectLogonId
+  | extend AccountFullName = strcat(SubjectDomainName, "\\", SubjectUserName)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountFullName
+version: 1.0.0
+kind: Scheduled

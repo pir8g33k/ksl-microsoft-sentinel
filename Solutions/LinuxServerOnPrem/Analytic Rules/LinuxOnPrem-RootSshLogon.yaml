@@ -1,0 +1,38 @@
+id: e4384019-ad16-42e7-b224-87918450e918
+name: Linux On-Prem - Direct root logon over SSH
+description: |
+  Detects a successful SSH logon as root. Direct root logons bypass per-user accountability; set PermitRootLogin no (or prohibit-password) and log on as a named user with sudo.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- InitialAccess
+relevantTechniques:
+- T1078.003
+query: |
+  OnPremLinuxSyslog()
+  | where EventType == "SshLogonSuccess" and TargetUser == "root"
+  | project TimeGenerated, Computer, TargetUser, SrcIp, SrcPort, AuthMethod, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0
+kind: Scheduled

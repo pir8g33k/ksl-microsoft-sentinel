@@ -1,0 +1,31 @@
+id: d5e9b059-42a9-5a02-bc37-0a0747c82321
+name: ESXi - Host stopped sending logs
+description: |
+  Detects an ESXi host that sent logs in the last 7 days but nothing in the last hour. Causes include a host outage, a reset syslog configuration after an upgrade, a broken forwarder, or deliberate log tampering.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 1h
+queryPeriod: 7d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.006
+query: |
+  let Silence = 1h;
+  ESXiEvents(7d)
+  | summarize LastSeen = max(TimeGenerated), Events7d = count() by DvcHostname, DvcIpAddr
+  | where LastSeen < ago(Silence)
+  | extend MinutesSilent = datetime_diff("minute", now(), LastSeen)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0
+kind: Scheduled

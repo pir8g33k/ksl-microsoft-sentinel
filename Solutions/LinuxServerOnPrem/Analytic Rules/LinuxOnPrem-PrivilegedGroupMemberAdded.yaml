@@ -1,0 +1,36 @@
+id: eb70b303-ebea-4ef0-a340-32e9cd625250
+name: Linux On-Prem - User added to a privileged group
+description: |
+  Detects usermod or gpasswd adding a user to a group that grants root or root-equivalent access: sudo, wheel, admin, root, adm, docker, lxd, libvirt, disk, shadow.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- Persistence
+relevantTechniques:
+- T1098
+query: |
+  let PrivilegedGroups = dynamic(["sudo", "wheel", "admin", "root", "adm", "docker", "lxd", "libvirt", "disk", "shadow"]);
+  OnPremLinuxSyslog()
+  | where EventType == "GroupMemberAdded"
+  | where GroupName in~ (PrivilegedGroups)
+  | project TimeGenerated, Computer, TargetUser, GroupName, ActorUser, ProcessName, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+version: 1.0.0
+kind: Scheduled

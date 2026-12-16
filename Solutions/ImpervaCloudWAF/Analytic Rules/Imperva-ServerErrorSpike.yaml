@@ -1,0 +1,53 @@
+id: 5190b801-a98b-5d41-b5de-c084191d01f0
+name: Imperva - Spike in server errors (5xx) for a protected site
+description: |
+  Detects a protected site returning at least 50 HTTP 5xx responses in 15 minutes and more than 5 times its average for the previous day. Can indicate a denial of service, an exploit crashing the application, or an origin outage. Needs access logs enabled.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+queryFrequency: 15m
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+- T1498
+query: |
+  let Window = 15m;
+  let MinErrors = 50;
+  let Ratio = 5.0;
+  let Baseline = ImpervaWAFEvents()
+      | where TimeGenerated between (ago(1d) .. ago(Window))
+      | where HttpStatusCode >= 500
+      | summarize BaselineErrors = count() by SiteName
+      | extend BaselinePerWindow = BaselineErrors / ((1d - Window) / Window);
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(Window)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),
+      Errors = countif(HttpStatusCode >= 500), TopSources = make_set_if(SrcIpAddr, HttpStatusCode >= 500, 10)
+      by SiteName
+  | join kind=leftouter Baseline on SiteName
+  | extend BaselinePerWindow = coalesce(BaselinePerWindow, 0.0)
+  | where Errors >= MinErrors and Errors > Ratio * BaselinePerWindow
+  | project StartTime, EndTime, SiteName, Requests, Errors, BaselinePerWindow, TopSources
+entityMappings:
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0
+kind: Scheduled

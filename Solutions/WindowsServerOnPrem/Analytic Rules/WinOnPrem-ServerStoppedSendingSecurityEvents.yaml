@@ -1,0 +1,39 @@
+id: 217398fb-a2c3-4821-918d-d17917682e23
+name: Windows On-Prem - Server still alive but stopped sending Security events
+description: |
+  Detects an Arc-enabled server whose Azure Monitor Agent still sends Heartbeat but which has sent no SecurityEvent rows for 2 hours, after sending them in the previous day. Usually a removed DCR association, a changed XPath, an audit policy change or log tampering.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+  - Heartbeat
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.002
+- T1562.006
+query: |
+  let Silence = 2h;
+  let RecentlyActive = OnPremWindowsEvents()
+      | summarize LastSecurityEvent = max(TimeGenerated) by Computer;
+  Heartbeat
+  | where ResourceProvider =~ "Microsoft.HybridCompute" or ComputerEnvironment == "Non-Azure"
+  | where Category == "Azure Monitor Agent"
+  | summarize LastHeartbeat = max(TimeGenerated) by Computer
+  | where LastHeartbeat > ago(30m)
+  | join kind=inner RecentlyActive on Computer
+  | where LastSecurityEvent < ago(Silence)
+  | project Computer, LastHeartbeat, LastSecurityEvent, SilentFor = now() - LastSecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0
+kind: Scheduled

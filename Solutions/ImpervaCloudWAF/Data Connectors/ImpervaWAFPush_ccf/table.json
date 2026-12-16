@@ -1,0 +1,104 @@
+{
+  "name": "ImpervaWAFPush_CL",
+  "type": "Microsoft.OperationalInsights/workspaces/tables",
+  "apiVersion": "2025-07-01",
+  "properties": {
+    "schema": {
+      "name": "ImpervaWAFPush_CL",
+      "columns": [
+        {
+          "name": "TimeGenerated",
+          "type": "datetime"
+        },
+        {
+          "name": "DeviceVendor",
+          "type": "string"
+        },
+        {
+          "name": "DeviceProduct",
+          "type": "string"
+        },
+        {
+          "name": "SignatureId",
+          "type": "string"
+        },
+        {
+          "name": "EventName",
+          "type": "string"
+        },
+        {
+          "name": "Severity",
+          "type": "string"
+        },
+        {
+          "name": "Action",
+          "type": "string"
+        },
+        {
+          "name": "SourceIP",
+          "type": "string"
+        },
+        {
+          "name": "SourcePort",
+          "type": "int"
+        },
+        {
+          "name": "RequestURL",
+          "type": "string"
+        },
+        {
+          "name": "RequestMethod",
+          "type": "string"
+        },
+        {
+          "name": "QueryString",
+          "type": "string"
+        },
+        {
+          "name": "HttpStatus",
+          "type": "int"
+        },
+        {
+          "name": "Protocol",
+          "type": "string"
+        },
+        {
+          "name": "UserAgent",
+          "type": "string"
+        },
+        {
+          "name": "ClientType",
+          "type": "string"
+        },
+        {
+          "name": "SiteName",
+          "type": "string"
+        },
+        {
+          "name": "SiteId",
+          "type": "string"
+        },
+        {
+          "name": "CountryCode",
+          "type": "string"
+        },
+        {
+          "name": "XForwardedFor",
+          "type": "string"
+        },
+        {
+          "name": "PoP",
+          "type": "string"
+        },
+        {
+          "name": "FileId",
+          "type": "string"
+        },
+        {
+          "name": "Extension",
+          "type": "dynamic"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+id: 8d8a4c68-f2e3-5d65-b60f-1a0216d58ac4
+name: ESXi - Direct root login to host
+description: |
+  Detects a successful root login directly on an ESXi host (Host Client, SSH or API) rather than through vCenter. Day-to-day administration should go through vCenter with named accounts; a direct root login is a common first step in hypervisor ransomware attacks. Add known jump hosts or backup servers to AllowedSources.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- PrivilegeEscalation
+relevantTechniques:
+- T1078
+query: |
+  let AllowedSources = dynamic([]); // e.g. dynamic(["10.10.20.15"]) for a jump host
+  ESXiEvents()
+  | where EventType == "LogonSuccess"
+  | where ActorUsername =~ "root"
+  | where isempty(SrcIpAddr) or SrcIpAddr !in (AllowedSources)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Logins = count(),
+              Processes = make_set(Process, 5), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

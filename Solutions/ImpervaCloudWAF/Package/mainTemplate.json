@@ -1,0 +1,1022 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Imperva Cloud WAF for Microsoft Sentinel: ImpervaWAFEvents parser, analytic rules and hunting queries."
+  },
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Microsoft Sentinel Log Analytics workspace."
+      }
+    },
+    "enableRules": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the analytic rules enabled. Set false to review them before switching on."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/ImpervaWAFEvents')]",
+      "properties": {
+        "category": "Microsoft Sentinel Parser",
+        "displayName": "ImpervaWAFEvents - normalized Imperva Cloud WAF events from every ingestion path",
+        "query": "let CslKv = (ext:string, key:string) {\n    extract(strcat(@\"(?:^|;)\", key, @\"=([^;]*)\"), 1, ext)\n};\nlet CefKv = (ext:string, key:string) {\n    trim(@\"\\s+\", extract(strcat(@\"(?:^|\\s)\", key, @\"=(.*?)(?:\\s+[A-Za-z0-9_.]+=|$)\"), 1, ext))\n};\nunion isfuzzy=true\n(\n    SentinelImpervaWAFCloudV2Logs\n    | project TimeGenerated,\n        EventName = coalesce(tostring(column_ifexists(\"AttackName\", \"\")), tostring(column_ifexists(\"EventType\", \"\"))),\n        EventSeverity = tostring(column_ifexists(\"AttackSeverity\", \"\")),\n        DvcAction = tostring(column_ifexists(\"Act\", \"\")),\n        RuleName = tostring(column_ifexists(\"RuleName\", \"\")),\n        SrcIpAddr = tostring(column_ifexists(\"Src\", \"\")),\n        SrcPortNumber = toint(column_ifexists(\"Cpt\", \"\")),\n        SrcGeoCountry = tostring(column_ifexists(\"CCode\", \"\")),\n        SrcGeoCity = tostring(column_ifexists(\"CiCode\", \"\")),\n        XForwardedFor = tostring(column_ifexists(\"Xff\", \"\")),\n        HttpRequestMethod = tostring(column_ifexists(\"RequestMethod\", \"\")),\n        Url = tostring(column_ifexists(\"Request\", \"\")),\n        UrlQuery = tostring(column_ifexists(\"QStr\", \"\")),\n        HttpStatusCode = toint(column_ifexists(\"Cn1\", \"\")),\n        HttpReferrer = tostring(column_ifexists(\"Ref\", \"\")),\n        NetworkApplicationProtocol = tostring(column_ifexists(\"App\", \"\")),\n        HttpUserAgent = tostring(column_ifexists(\"RequestClientApplication\", \"\")),\n        ClientType = tostring(column_ifexists(\"Dproc\", \"\")),\n        ClientApp = tostring(column_ifexists(\"ClApp\", \"\")),\n        SiteName = tostring(column_ifexists(\"SourceServiceName\", \"\")),\n        SiteId = tostring(column_ifexists(\"SiteId\", \"\")),\n        PoP = tostring(column_ifexists(\"DeviceFacility\", \"\")),\n        VisitorId = tostring(column_ifexists(\"VID\", \"\")),\n        SourceTable = \"SentinelImpervaWAFCloudV2Logs\"\n),\n(\n    CommonSecurityLog\n    | where DeviceVendor =~ \"Incapsula\" or DeviceProduct =~ \"SIEMintegration\"\n    | extend _ax = AdditionalExtensions\n    | project TimeGenerated,\n        EventName = Activity,\n        EventSeverity = LogSeverity,\n        DvcAction = DeviceAction,\n        RuleName = CslKv(_ax, \"cs9\"),\n        SrcIpAddr = SourceIP,\n        SrcPortNumber = toint(CslKv(_ax, \"cpt\")),\n        SrcGeoCountry = CslKv(_ax, \"ccode\"),\n        SrcGeoCity = CslKv(_ax, \"cicode\"),\n        XForwardedFor = CslKv(_ax, \"xff\"),\n        HttpRequestMethod = RequestMethod,\n        Url = RequestURL,\n        UrlQuery = CslKv(_ax, \"qstr\"),\n        HttpStatusCode = toint(DeviceCustomNumber1),\n        HttpReferrer = CslKv(_ax, \"ref\"),\n        NetworkApplicationProtocol = ApplicationProtocol,\n        HttpUserAgent = RequestClientApplication,\n        ClientType = coalesce(tostring(column_ifexists(\"DeviceProcessName\", \"\")), CslKv(_ax, \"dproc\")),\n        ClientApp = iff(DeviceCustomString6Label =~ \"clapp\", DeviceCustomString6, CslKv(_ax, \"cs6\")),\n        SiteName = coalesce(CslKv(_ax, \"sourceServiceName\"), tostring(column_ifexists(\"SourceServiceName\", \"\"))),\n        SiteId = CslKv(_ax, \"siteid\"),\n        PoP = coalesce(CslKv(_ax, \"deviceFacility\"), tostring(column_ifexists(\"DeviceFacility\", \"\"))),\n        VisitorId = iff(DeviceCustomString4Label =~ \"VID\", DeviceCustomString4, CslKv(_ax, \"cs4\")),\n        SourceTable = \"CommonSecurityLog\"\n),\n(\n    ImpervaWAFAzure_CL\n    | project TimeGenerated,\n        EventName,\n        EventSeverity = Severity,\n        DvcAction = Action,\n        RuleName = CefKv(Extension, \"cs9\"),\n        SrcIpAddr = SourceIP,\n        SrcPortNumber = toint(SourcePort),\n        SrcGeoCountry = CountryCode,\n        SrcGeoCity = CefKv(Extension, \"cicode\"),\n        XForwardedFor,\n        HttpRequestMethod = RequestMethod,\n        Url = RequestURL,\n        UrlQuery = QueryString,\n        HttpStatusCode = toint(HttpStatus),\n        HttpReferrer = CefKv(Extension, \"ref\"),\n        NetworkApplicationProtocol = Protocol,\n        HttpUserAgent = UserAgent,\n        ClientType,\n        ClientApp = CefKv(Extension, \"cs6\"),\n        SiteName,\n        SiteId,\n        PoP,\n        VisitorId = CefKv(Extension, \"cs4\"),\n        SourceTable = \"ImpervaWAFAzure_CL\"\n),\n(\n    ImpervaWAFPush_CL\n    | project TimeGenerated,\n        EventName,\n        EventSeverity = Severity,\n        DvcAction = Action,\n        RuleName = tostring(Extension.cs9),\n        SrcIpAddr = SourceIP,\n        SrcPortNumber = toint(SourcePort),\n        SrcGeoCountry = CountryCode,\n        SrcGeoCity = tostring(Extension.cicode),\n        XForwardedFor,\n        HttpRequestMethod = RequestMethod,\n        Url = RequestURL,\n        UrlQuery = QueryString,\n        HttpStatusCode = toint(HttpStatus),\n        HttpReferrer = tostring(Extension[\"ref\"]),\n        NetworkApplicationProtocol = Protocol,\n        HttpUserAgent = UserAgent,\n        ClientType,\n        ClientApp = tostring(Extension.cs6),\n        SiteName,\n        SiteId,\n        PoP,\n        VisitorId = tostring(Extension.cs4),\n        SourceTable = \"ImpervaWAFPush_CL\"\n)\n| extend EventVendor = \"Imperva\", EventProduct = \"Cloud WAF\",\n    IsAttack = isnotempty(EventName) and EventName !~ \"Normal\",\n    EventResult = case(\n        DvcAction contains \"BLOCK\" or DvcAction startswith \"REQ_BAD\", \"Blocked\",\n        DvcAction contains \"CHALLENGE\", \"Challenged\",\n        isempty(DvcAction), \"Unknown\",\n        \"Allowed\")\n| project TimeGenerated, EventVendor, EventProduct, EventName, EventSeverity, IsAttack,\n    DvcAction, EventResult, RuleName, SrcIpAddr, SrcPortNumber, SrcGeoCountry, SrcGeoCity,\n    XForwardedFor, HttpRequestMethod, Url, UrlQuery, HttpStatusCode, HttpReferrer,\n    NetworkApplicationProtocol, HttpUserAgent, ClientType, ClientApp, SiteName, SiteId,\n    PoP, VisitorId, SourceTable\n",
+        "functionAlias": "ImpervaWAFEvents",
+        "version": 2
+      }
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'b4ff2c7a-0b89-521a-b66c-ba472a9efea2')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Admin or management page reached from an unapproved source",
+        "description": "Detects successful requests (HTTP 2xx/3xx, not blocked) to common admin and management paths (wp-admin, administrator, phpMyAdmin, Tomcat manager, OWA/ECP) from a public IP that is not in the ImpervaAdminSources watchlist. Needs access logs enabled for the site.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Approved = toscalar(_GetWatchlist('ImpervaAdminSources') | summarize make_set(tostring(SearchKey)));\nImpervaWAFEvents()\n| where EventResult == \"Allowed\" and HttpStatusCode between (200 .. 399)\n| where Url matches regex @\"(?i)/(wp-admin|wp-login\\.php|administrator|admin|phpmyadmin|manager/html|owa/auth|ecp|cpanel|webmin)(/|\\?|$)\"\n| where isnotempty(SrcIpAddr) and not(ipv4_is_private(SrcIpAddr))\n| where not(set_has_element(Approved, SrcIpAddr))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Urls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), Countries = make_set(SrcGeoCountry, 3)\n    by SrcIpAddr, SiteName",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078",
+          "T1190"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'fca96134-05d1-5374-86bb-aad3998d5b5f')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Attack detected but not blocked",
+        "description": "Detects requests that Imperva classified as an attack (EventName is not Normal) but passed to the origin instead of blocking or challenging. Usually a security rule set to alert-only, or a site in monitoring mode. Check the site's WAF policy and whether the origin was affected.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ImpervaWAFEvents()\n| where IsAttack and EventResult == \"Allowed\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Urls = make_set(Url, 10), Rules = make_set(RuleName, 5), Actions = make_set(DvcAction, 5),\n    StatusCodes = make_set(HttpStatusCode, 5)\n    by SrcIpAddr, SiteName, EventName",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '5a5093a1-6502-5ba5-be65-9e0d511db6af')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Blocked request spike from a single source",
+        "description": "Detects a source IP with 200 or more requests blocked by Imperva Cloud WAF within one hour, across any protected site. Usually an automated attack or vulnerability scan; the WAF stopped the requests, but the source is worth blocking upstream and checking against other logs.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 200;\nImpervaWAFEvents()\n| where EventResult == \"Blocked\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Blocked = count(),\n    Sites = make_set(SiteName, 10), AttackTypes = make_set(EventName, 10), Rules = make_set(RuleName, 10),\n    SampleUrls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), Countries = make_set(SrcGeoCountry, 3)\n    by SrcIpAddr\n| where Blocked >= Threshold\n| extend SiteName = tostring(Sites[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190",
+          "T1595"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'a01a7ae8-9e28-50f5-9954-31ac0be74dca')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Command injection or path traversal pattern reached the origin",
+        "description": "Detects requests carrying operating system command injection or path traversal strings (/etc/passwd, ../, cmd.exe, /bin/sh, $(...)) in the URL or query string that Imperva did not block or challenge.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ImpervaWAFEvents()\n| where EventResult == \"Allowed\"\n| extend Request = tolower(url_decode(url_decode(strcat(Url, \"?\", UrlQuery))))\n| where Request matches regex @\"(/etc/passwd|/etc/shadow|win\\.ini|boot\\.ini|\\.\\./|\\.\\.\\\\|cmd\\.exe|powershell|/bin/(ba)?sh|\\$\\(|[;|&]\\s*(wget|curl|cat|id|whoami|uname)\\b|nc\\s+-e|/dev/tcp/)\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Urls = make_set(Url, 10), Queries = make_set(UrlQuery, 10), StatusCodes = make_set(HttpStatusCode, 5),\n    EventNames = make_set(EventName, 5)\n    by SrcIpAddr, SiteName",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1059",
+          "T1190"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '90462d90-e3e6-5e97-94b7-e0a162d55b32')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Content discovery (high rate of 404 responses from one source)",
+        "description": "Detects a source that received 300 or more HTTP 404 responses for 100 or more distinct URLs on one site within an hour: directory and file brute forcing with a wordlist. Needs access logs enabled.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let NotFoundThreshold = 300;\nlet DistinctUrlThreshold = 100;\nImpervaWAFEvents()\n| where HttpStatusCode == 404\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), NotFound = count(),\n    DistinctUrls = dcount(Url), SampleUrls = make_set(Url, 15), UserAgents = make_set(HttpUserAgent, 5)\n    by SrcIpAddr, SiteName\n| where NotFound >= NotFoundThreshold and DistinctUrls >= DistinctUrlThreshold",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1083",
+          "T1595"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'e410b31b-b885-5c50-ab91-fa35aa99cb49')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - JNDI lookup string (Log4Shell) reached the origin",
+        "description": "Detects JNDI lookup strings such as ${jndi:ldap://...} in the URL, query string, user agent or referrer of a request that Imperva did not block. Vulnerable Java applications (Log4j CVE-2021-44228 and similar) execute these lookups.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ImpervaWAFEvents()\n| where EventResult == \"Allowed\"\n| extend Payload = tolower(url_decode(strcat(Url, \" \", UrlQuery, \" \", HttpUserAgent, \" \", HttpReferrer)))\n| where Payload contains \"jndi:\" or Payload matches regex @\"\\$\\{.{0,40}j.{0,20}n.{0,20}d.{0,20}i.{0,20}:\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Urls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 5), StatusCodes = make_set(HttpStatusCode, 5)\n    by SrcIpAddr, SiteName",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1190",
+          "T1203"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'c4a43112-8b34-5d93-899b-ee73b1ce12cc')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Brute force or credential stuffing against a login page",
+        "description": "Detects 30 or more POST requests to login, sign-in or token endpoints from one source to one site within 15 minutes. Needs access logs enabled for the site. Add your own login paths to the regex if they differ.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Threshold = 30;\nImpervaWAFEvents()\n| where HttpRequestMethod =~ \"POST\"\n| where Url matches regex @\"(?i)(login|log-in|signin|sign-in|logon|/auth|oauth2?/token|/session|wp-login\\.php|xmlrpc\\.php)\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Attempts = count(),\n    Blocked = countif(EventResult == \"Blocked\"), Challenged = countif(EventResult == \"Challenged\"),\n    StatusCodes = make_set(HttpStatusCode, 10), Urls = make_set(Url, 5), UserAgents = make_set(HttpUserAgent, 5)\n    by SrcIpAddr, SiteName\n| where Attempts >= Threshold",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '4a712294-97fe-5b25-a372-b22f00a8d1cb')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Single source probing many protected sites",
+        "description": "Detects one source sending requests to 5 or more protected sites within an hour with more than half of them returning an error or being blocked. Typical of reconnaissance across an organization's whole web estate. Needs access logs enabled.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let SiteThreshold = 5;\nImpervaWAFEvents()\n| where isnotempty(SiteName)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Sites = dcount(SiteName),\n    SiteList = make_set(SiteName, 20), Requests = count(),\n    Failures = countif(HttpStatusCode >= 400 or EventResult == \"Blocked\"), UserAgents = make_set(HttpUserAgent, 5)\n    by SrcIpAddr\n| where Sites >= SiteThreshold and Failures * 1.0 / Requests > 0.5\n| extend SiteName = tostring(SiteList[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1595"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '6213e864-cb87-5bb4-a783-0ac139c9c8a5')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Known attack tool or scanner user agent",
+        "description": "Detects requests whose user agent names a known attack or vulnerability scanning tool (sqlmap, Nikto, Nmap, Nuclei, WPScan, Acunetix and others). Includes requests Imperva let through, which shows how far the tool got.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let ScannerAgents = dynamic([\"sqlmap\", \"nikto\", \"nmap\", \"masscan\", \"zgrab\", \"nuclei\", \"wpscan\", \"dirbuster\",\n    \"gobuster\", \"feroxbuster\", \"ffuf\", \"acunetix\", \"netsparker\", \"nessus\", \"openvas\", \"havij\", \"w3af\",\n    \"whatweb\", \"commix\", \"xsstrike\", \"jaeles\", \"wfuzz\", \"arachni\", \"skipfish\"]);\nImpervaWAFEvents()\n| where isnotempty(HttpUserAgent) and HttpUserAgent has_any (ScannerAgents)\n| extend Tool = tostring(extract(@\"(?i)(sqlmap|nikto|nmap|masscan|zgrab|nuclei|wpscan|dirbuster|gobuster|feroxbuster|ffuf|acunetix|netsparker|nessus|openvas|havij|w3af|whatweb|commix|xsstrike|jaeles|wfuzz|arachni|skipfish)\", 1, HttpUserAgent))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Allowed = countif(EventResult == \"Allowed\"), Blocked = countif(EventResult == \"Blocked\"),\n    SampleUrls = make_set(Url, 10), UserAgents = make_set(HttpUserAgent, 3)\n    by SrcIpAddr, SiteName, Tool",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1595"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '5190b801-a98b-5d41-b5de-c084191d01f0')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Spike in server errors (5xx) for a protected site",
+        "description": "Detects a protected site returning at least 50 HTTP 5xx responses in 15 minutes and more than 5 times its average for the previous day. Can indicate a denial of service, an exploit crashing the application, or an origin outage. Needs access logs enabled.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let Window = 15m;\nlet MinErrors = 50;\nlet Ratio = 5.0;\nlet Baseline = ImpervaWAFEvents()\n    | where TimeGenerated between (ago(1d) .. ago(Window))\n    | where HttpStatusCode >= 500\n    | summarize BaselineErrors = count() by SiteName\n    | extend BaselinePerWindow = BaselineErrors / ((1d - Window) / Window);\nImpervaWAFEvents()\n| where TimeGenerated > ago(Window)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Errors = countif(HttpStatusCode >= 500), TopSources = make_set_if(SrcIpAddr, HttpStatusCode >= 500, 10)\n    by SiteName\n| join kind=leftouter Baseline on SiteName\n| extend BaselinePerWindow = coalesce(BaselinePerWindow, 0.0)\n| where Errors >= MinErrors and Errors > Ratio * BaselinePerWindow\n| project StartTime, EndTime, SiteName, Requests, Errors, BaselinePerWindow, TopSources",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1498",
+          "T1499"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ab3112e3-edb7-5a5a-9991-0a0b6ad7764b')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - SQL injection pattern reached the origin",
+        "description": "Detects requests carrying common SQL injection strings in the URL or query string that Imperva did not block or challenge. Imperva blocks most of these; one that passes points at a policy gap or a rule in alert-only mode.",
+        "severity": "High",
+        "enabled": "[parameters('enableRules')]",
+        "query": "ImpervaWAFEvents()\n| where EventResult == \"Allowed\"\n| extend Request = tolower(url_decode(strcat(Url, \"?\", UrlQuery)))\n| where Request matches regex @\"(union(\\s+all)?\\s+select|'\\s*or\\s*'?1'?\\s*=\\s*'?1|\\bor\\s+1\\s*=\\s*1|sleep\\s*\\(|benchmark\\s*\\(|waitfor\\s+delay|pg_sleep\\s*\\(|xp_cmdshell|information_schema|load_file\\s*\\(|into\\s+outfile|extractvalue\\s*\\(|updatexml\\s*\\()\"\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Requests = count(),\n    Urls = make_set(Url, 10), Queries = make_set(UrlQuery, 10), StatusCodes = make_set(HttpStatusCode, 5),\n    EventNames = make_set(EventName, 5)\n    by SrcIpAddr, SiteName",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIpAddr"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "SiteName"
+              }
+            ]
+          }
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "apiVersion": "2023-02-01",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', 'ca1f934b-ec63-5072-8446-55b060f701bf')]",
+      "kind": "Scheduled",
+      "properties": {
+        "displayName": "Imperva - Cloud WAF logs stopped arriving",
+        "description": "Detects an Imperva ingestion path (table) that received data in the last day but nothing for an hour. Imperva keeps undelivered logs for 48 hours only, so a broken collector, function, storage account or connector must be fixed before then or the logs are lost.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRules')]",
+        "query": "let SilenceThreshold = 1h;\nImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| summarize LastEvent = max(TimeGenerated), EventsLastDay = count() by SourceTable\n| where LastEvent < ago(SilenceThreshold)\n| extend MinutesSilent = datetime_diff('minute', now(), LastEvent)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT1H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "entityMappings": [],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "Selected",
+            "groupByEntities": [
+              "IP"
+            ],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/6be60abe-99f2-5cab-8751-f3e166d6f116')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Attack types by site",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| summarize Total = count(), Blocked = countif(EventResult == \"Blocked\"),\n    Challenged = countif(EventResult == \"Challenged\"), Allowed = countif(EventResult == \"Allowed\"),\n    Sources = dcount(SrcIpAddr), Rules = make_set(RuleName, 10)\n    by SiteName, EventName\n| order by Allowed desc, Total desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Attack classifications per protected site over 7 days, split into blocked, challenged and allowed. A high Allowed count for an attack type points at a policy gap."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/18034241-142d-5542-9272-f62ce1a411b8')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Bot challenge activity",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| summarize Challenged = countif(EventResult == \"Challenged\"), Allowed = countif(EventResult == \"Allowed\"),\n    Blocked = countif(EventResult == \"Blocked\"), Challenges = make_set_if(DvcAction, EventResult == \"Challenged\", 5),\n    Sites = make_set(SiteName, 5), ClientTypes = make_set(ClientType, 3), UserAgents = make_set(HttpUserAgent, 3)\n    by SrcIpAddr\n| where Challenged > 0\n| top 50 by Challenged desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Sources that Imperva challenged (CAPTCHA or JavaScript) over 24 hours, with how many of their requests were later allowed. Many challenges and few allowed requests means automated traffic."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance"
+          },
+          {
+            "name": "techniques",
+            "value": "T1595"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/494a8c72-78f1-5bab-b0b8-61ffaa5ea034')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Log volume and cost by ingestion path",
+        "query": "union isfuzzy=true\n    (SentinelImpervaWAFCloudV2Logs | extend Site = tostring(column_ifexists(\"SourceServiceName\", \"\"))),\n    (CommonSecurityLog | where DeviceVendor =~ \"Incapsula\" | extend Site = \"\"),\n    (ImpervaWAFAzure_CL | extend Site = SiteName),\n    (ImpervaWAFPush_CL | extend Site = SiteName)\n| where TimeGenerated > ago(14d)\n| summarize GB = round(sum(_BilledSize) / 1e9, 3), Events = count() by Day = bin(TimeGenerated, 1d), Table = Type, Site\n| order by Day desc, GB desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Daily billed volume (GB) per Imperva table over 14 days, and per site for the custom tables. Use it to decide whether access logs belong on a cheaper table plan."
+          },
+          {
+            "name": "tactics",
+            "value": "Impact"
+          },
+          {
+            "name": "techniques",
+            "value": "T1499"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/05bc53e2-ef21-5e78-8c1a-1df7071e4615')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Most targeted URLs",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| extend Path = tostring(split(Url, \"?\")[0])\n| summarize Attacks = count(), Sources = dcount(SrcIpAddr), AttackTypes = make_set(EventName, 10),\n    Allowed = countif(EventResult == \"Allowed\")\n    by SiteName, Path\n| top 50 by Attacks desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "URLs that drew the most attack traffic over 7 days, with how many distinct sources hit them. Shows which application endpoints attackers focus on."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/5d7d06fa-58ab-5b30-8acc-45401af57f2a')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - New source country for a site",
+        "query": "let Lookback = 14d;\nlet Known = ImpervaWAFEvents()\n    | where TimeGenerated between (ago(Lookback + 1d) .. ago(1d))\n    | where isnotempty(SrcGeoCountry)\n    | distinct SiteName, SrcGeoCountry;\nImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| where EventResult == \"Allowed\" and isnotempty(SrcGeoCountry)\n| join kind=leftanti Known on SiteName, SrcGeoCountry\n| summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 10),\n    Urls = make_set(Url, 10)\n    by SiteName, SrcGeoCountry\n| extend SrcIpAddr = tostring(SourceList[0])",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Countries that sent allowed traffic to a site in the last day but never in the previous 14 days. Useful for sites with a local audience, such as staff portals."
+          },
+          {
+            "name": "tactics",
+            "value": "InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1078"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/9d2ec62b-a15a-55a9-813e-c57916f97664')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Persistent attackers (low and slow)",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where IsAttack\n| summarize Days = dcount(bin(TimeGenerated, 1d)), Attacks = count(), Sites = make_set(SiteName, 10),\n    AttackTypes = make_set(EventName, 10), Allowed = countif(EventResult == \"Allowed\")\n    by SrcIpAddr\n| where Days >= 3\n| order by Days desc, Attacks desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Sources that sent attack traffic on 3 or more different days in the last 7 days. Low-volume attackers stay under the spike thresholds of the analytic rules but keep coming back."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190,T1595"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/98e1e722-0ed1-556d-8a11-ed526aa26376')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Rare user agents",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(7d)\n| where isnotempty(HttpUserAgent)\n| summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 3),\n    Sites = make_set(SiteName, 5), Blocked = countif(EventResult == \"Blocked\"), ClientTypes = make_set(ClientType, 3)\n    by HttpUserAgent\n| where Sources <= 3 and Requests >= 20\n| extend SrcIpAddr = tostring(SourceList[0])\n| order by Requests desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "User agents seen from 3 or fewer source IPs over 7 days that made at least 20 requests. Custom scripts, scrapers and attack tools often show up here before they match a known signature."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance"
+          },
+          {
+            "name": "techniques",
+            "value": "T1595"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/savedSearches",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspace'), '/ece600b9-4a33-51fb-8f33-bcd55d172a60')]",
+      "properties": {
+        "category": "Hunting Queries",
+        "displayName": "Imperva - Top blocked sources",
+        "query": "ImpervaWAFEvents()\n| where TimeGenerated > ago(1d)\n| where EventResult == \"Blocked\"\n| summarize Blocked = count(), Sites = make_set(SiteName, 10), AttackTypes = make_set(EventName, 10),\n    Countries = make_set(SrcGeoCountry, 3), UserAgents = make_set(HttpUserAgent, 3)\n    by SrcIpAddr\n| top 50 by Blocked desc",
+        "version": 2,
+        "tags": [
+          {
+            "name": "description",
+            "value": "Top 50 source IPs by blocked requests over 24 hours, with the sites, attack types and countries involved. Candidates for an upstream block list."
+          },
+          {
+            "name": "tactics",
+            "value": "Reconnaissance,InitialAccess"
+          },
+          {
+            "name": "techniques",
+            "value": "T1190,T1595"
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/savedSearches', parameters('workspace'), 'ImpervaWAFEvents')]"
+      ]
+    }
+  ]
+}

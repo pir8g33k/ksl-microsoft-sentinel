@@ -1,0 +1,39 @@
+id: 0bc4c012-cf93-55f3-94d3-fcc27bfd6d13
+name: ESXi - ESXi Shell enabled on host
+description: |
+  Detects the local ESXi Shell being enabled. Like SSH, it should stay off outside approved maintenance.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Persistence
+relevantTechniques:
+- T1059.004
+query: |
+  ESXiEvents()
+  | where EventType == "ShellEnabled"
+  | summarize TimeGenerated = min(TimeGenerated), Events = count(), SampleMessage = any(Message)
+      by DvcHostname, ActorUsername, SrcIpAddr
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

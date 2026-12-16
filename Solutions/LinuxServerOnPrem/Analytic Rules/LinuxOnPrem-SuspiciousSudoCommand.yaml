@@ -1,0 +1,45 @@
+id: 6c4dd913-10f8-46cd-abaa-22e483e70aed
+name: Linux On-Prem - Suspicious command run through sudo
+description: |
+  Detects sudo commands typical of post-exploitation: download and pipe to a shell, reverse shells, base64 decoding, SUID changes, editing sudoers, passwd or shadow, clearing history, and stopping auditd, rsyslog, AMA or SELinux/AppArmor.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1059.004
+- T1562.001
+- T1548.003
+query: |
+  let Patterns = dynamic([
+      "| sh", "| bash", "|sh", "|bash", "/dev/tcp/", "nc -e", "ncat -e", "socat ", "mkfifo",
+      "base64 -d", "base64 --decode", "chmod +s", "chmod u+s", "chmod 4755",
+      "visudo", "/etc/sudoers", "/etc/passwd", "/etc/shadow", "authorized_keys",
+      "history -c", "unset HISTFILE", "shred ", "setenforce 0", "aa-teardown",
+      "stop auditd", "stop rsyslog", "stop azuremonitoragent", "disable auditd", "disable rsyslog",
+      "iptables -F", "ufw disable", "systemctl stop firewalld"]);
+  OnPremLinuxSyslog()
+  | where EventType == "SudoCommand"
+  | where Command has_any (Patterns) or (Command has_any ("curl ", "wget ") and Command has_any ("| sh", "| bash", "|sh", "|bash", "-O- ", "-qO-"))
+  | project TimeGenerated, Computer, ActorUser, TargetUser, Command, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUser
+version: 1.0.0
+kind: Scheduled

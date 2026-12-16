@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "DCR that collects non-Security Windows event channels (System, PowerShell, Defender, Sysmon) with custom XPath filters and sends them to the Event table. Keep Security channel queries in dcr-windows-security-xpath.json so they land in SecurityEvent."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-sentinel-winevents-xpath"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Use the same region as the Log Analytics workspace." }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the Log Analytics workspace that has Microsoft Sentinel enabled." }
+    },
+    "xPathQueries": {
+      "type": "array",
+      "defaultValue": [
+        "System!*[System[(Level=1 or Level=2)]]",
+        "System!*[System[(EventID=7045 or EventID=104)]]",
+        "Microsoft-Windows-PowerShell/Operational!*[System[(EventID=4104)]]",
+        "Microsoft-Windows-Windows Defender/Operational!*[System[(EventID=1116 or EventID=1117)]]",
+        "Microsoft-Windows-Sysmon/Operational!*[System[(EventID=1 or EventID=3)]]"
+      ],
+      "metadata": { "description": "One XPath query per entry, in the form <Channel>!<XPath filter>. Remove the Sysmon entry if Sysmon is not installed." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Windows",
+      "properties": {
+        "dataSources": {
+          "windowsEventLogs": [
+            {
+              "name": "windowsEventsXPath",
+              "streams": [ "Microsoft-Event" ],
+              "xPathQueries": "[parameters('xPathQueries')]"
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Microsoft-Event" ],
+            "destinations": [ "sentinelWorkspace" ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}

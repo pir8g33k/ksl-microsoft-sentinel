@@ -1,0 +1,37 @@
+id: 4cb083d5-5447-4de5-8d69-e21b69cd6a32
+name: "Windows DNS - DNS server stopped sending query logs"
+description: |
+  Detects a DNS server whose agent still sends heartbeats but which has sent no DNS query events for an hour after sending them in the last day: the analytical log was disabled or filled, the DNS extension failed, or the DCR association was removed.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+  - Heartbeat
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.002
+query: |
+  let Silence = 1h;
+  let LastDns = ASimDnsActivityLogs
+      | where TimeGenerated > ago(1d)
+      | summarize LastQuery = max(TimeGenerated) by DnsServer = tostring(split(_ResourceId, "/")[-1]);
+  Heartbeat
+  | where TimeGenerated > ago(30m)
+  | summarize LastHeartbeat = max(TimeGenerated) by DnsServer = tostring(split(_ResourceId, "/")[-1])
+  | join kind=inner LastDns on DnsServer
+  | where LastQuery < ago(Silence)
+  | project DnsServer, LastHeartbeat, LastQuery, SilentFor = now() - LastQuery
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: DnsServer
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,42 @@
+id: 105dd5c9-3e9a-514a-9344-09500300d8bf
+name: FortiGate - Multiple failed administrator logins (brute force)
+description: |
+  Detects 5 or more failed administrator logins (FortiOS log 32002) against a FortiGate from one source within 10 minutes, over the GUI, SSH or the API.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  let Threshold = 5;
+  FortiGateEvents()
+  | where EventType == "AdminLogonFailure"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),
+      TargetAccounts = make_set(ActorUsername, 10), Interfaces = make_set(AdminInterface, 5)
+      by DvcHostname, SrcIpAddr
+  | where Failures >= Threshold
+  | extend ActorUsername = tostring(TargetAccounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,19 @@
+id: cf0a0e31-1b43-579e-8dab-89949f2a7e0b
+name: FortiGate - Log volume and cost by category
+description: |
+  Billable ingestion in GB per firewall and log category over 7 days. Use it to decide which traffic logs to filter at the FortiGate or move to a lower-cost table plan. Reads CommonSecurityLog directly because _BilledSize is not carried through the parser.
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+tactics:
+- Collection
+relevantTechniques:
+- T1119
+query: |
+  CommonSecurityLog
+  | where TimeGenerated > ago(7d)
+  | where DeviceVendor == "Fortinet" and DeviceProduct startswith "Fortigate"
+  | summarize Events = count(), GB = round(sum(_BilledSize) / 1e9, 3) by DeviceName, DeviceEventCategory
+  | order by GB desc
+version: 1.0.0

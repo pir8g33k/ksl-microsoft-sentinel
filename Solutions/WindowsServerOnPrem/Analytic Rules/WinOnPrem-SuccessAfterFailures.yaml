@@ -1,0 +1,51 @@
+id: ca6ad73d-eace-4d95-8545-e7325d0e8079
+name: Windows On-Prem - Successful logon after repeated failures
+description: |
+  Detects 10 or more failed logons (4625) for one account from one source against an on-premises server, followed by a successful logon (4624) for the same account and source within the hour. A likely successful brute force or password guess.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1078
+query: |
+  let FailureThreshold = 10;
+  let Failures = OnPremWindowsEvents()
+      | where EventType == "LogonFailure" and isnotempty(IpAddress) and IpAddress != "-"
+      | summarize Failed = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated)
+          by Computer, TargetAccount, IpAddress
+      | where Failed >= FailureThreshold;
+  Failures
+  | join kind=inner (
+      OnPremWindowsEvents()
+      | where EventType == "LogonSuccess"
+      | project SuccessTime = TimeGenerated, Computer, TargetAccount, IpAddress, LogonTypeName
+    ) on Computer, TargetAccount, IpAddress
+  | where SuccessTime > FirstFailure
+  | summarize Failed = max(Failed), FirstFailure = min(FirstFailure), FirstSuccess = min(SuccessTime),
+      LogonTypes = make_set(LogonTypeName, 5) by Computer, TargetAccount, IpAddress
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetAccount
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+version: 1.0.0
+kind: Scheduled

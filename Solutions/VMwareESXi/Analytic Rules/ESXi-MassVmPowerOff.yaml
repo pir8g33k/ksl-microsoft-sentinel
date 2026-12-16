@@ -1,0 +1,33 @@
+id: 04513da9-a7fc-53f6-92d5-465b282085fd
+name: ESXi - Mass VM power-off on one host
+description: |
+  Detects 5 or more VMs powering off on one ESXi host within 15 minutes. Can be legitimate (maintenance, host evacuation); outside a change window it matches ransomware behaviour.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1489
+- T1529
+query: |
+  let Threshold = 5;
+  ESXiEvents()
+  | where EventType == "VmPoweredOff"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), VmCount = dcount(VmPath), Vms = make_set(VmName, 50)
+      by DvcHostname
+  | where VmCount >= Threshold
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+version: 1.0.0
+kind: Scheduled

@@ -1,0 +1,36 @@
+id: 477d67b5-d8ae-4b78-b174-35ded0b1dfa5
+name: Linux On-Prem - SSH logons by source, user and method
+description: |
+  Summarises successful SSH logons over 7 days by server, user, source and authentication method. Look for password logons where keys are expected, shared accounts and unexpected sources.
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+tactics:
+- InitialAccess
+- LateralMovement
+relevantTechniques:
+- T1021.004
+- T1078
+query: |
+  OnPremLinuxSyslog()
+  | where TimeGenerated > ago(7d)
+  | where EventType == "SshLogonSuccess"
+  | summarize Logons = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Computer, TargetUser, SrcIp, AuthMethod
+  | extend PublicSource = ipv4_is_private(SrcIp) == false
+  | order by PublicSource desc, AuthMethod asc, Logons desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0

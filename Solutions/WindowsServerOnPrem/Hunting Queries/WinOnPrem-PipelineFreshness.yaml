@@ -1,0 +1,26 @@
+id: a03a1358-fa7f-4426-8684-717d29ed1dd4
+name: Windows On-Prem - Data freshness per server and table
+description: |
+  Shows when each on-premises server last sent Security (SecurityEvent) and System/Application (Event) data, and how many rows in 24 hours. A server with Heartbeat but no SecurityEvent has no associated Security DCR.
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+  - Event
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562
+query: |
+  union
+      (OnPremWindowsEvents() | where TimeGenerated > ago(1d) | extend Table = "SecurityEvent"),
+      (Event | where TimeGenerated > ago(1d) | where _ResourceId has "/providers/microsoft.hybridcompute/machines/" | extend Table = "Event")
+  | summarize LastSeen = max(TimeGenerated), Rows = count() by Computer, Table
+  | extend MinutesAgo = datetime_diff("minute", now(), LastSeen)
+  | order by Computer asc, Table asc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+version: 1.0.0

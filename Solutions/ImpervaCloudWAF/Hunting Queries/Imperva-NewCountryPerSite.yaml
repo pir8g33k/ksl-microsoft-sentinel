@@ -1,0 +1,45 @@
+id: 5d7d06fa-58ab-5b30-8acc-45401af57f2a
+name: Imperva - New source country for a site
+description: |
+  Countries that sent allowed traffic to a site in the last day but never in the previous 14 days. Useful for sites with a local audience, such as staff portals.
+requiredDataConnectors:
+- connectorId: ImpervaCloudWAFLogsCCFDefinition
+  dataTypes:
+  - SentinelImpervaWAFCloudV2Logs
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: KslImpervaWAFBlob
+  dataTypes:
+  - ImpervaWAFAzure_CL
+- connectorId: KslImpervaWAFPush
+  dataTypes:
+  - ImpervaWAFPush_CL
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078
+query: |
+  let Lookback = 14d;
+  let Known = ImpervaWAFEvents()
+      | where TimeGenerated between (ago(Lookback + 1d) .. ago(1d))
+      | where isnotempty(SrcGeoCountry)
+      | distinct SiteName, SrcGeoCountry;
+  ImpervaWAFEvents()
+  | where TimeGenerated > ago(1d)
+  | where EventResult == "Allowed" and isnotempty(SrcGeoCountry)
+  | join kind=leftanti Known on SiteName, SrcGeoCountry
+  | summarize Requests = count(), Sources = dcount(SrcIpAddr), SourceList = make_set(SrcIpAddr, 10),
+      Urls = make_set(Url, 10)
+      by SiteName, SrcGeoCountry
+  | extend SrcIpAddr = tostring(SourceList[0])
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: SiteName
+version: 1.0.0

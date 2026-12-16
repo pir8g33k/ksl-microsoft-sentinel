@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Windows DNS audit DCR: collects the Microsoft-Windows-DNSServer/Audit channel (zone, record, forwarder, setting, policy and DNSSEC changes, Event IDs 513-582) into the Event table. The Windows DNS Events via AMA connector does not collect audit events."
+  },
+  "parameters": {
+    "dcrName": {
+      "type": "string",
+      "defaultValue": "dcr-win-dns-audit"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Same region as the Log Analytics workspace." }
+    },
+    "workspaceResourceId": {
+      "type": "string",
+      "metadata": { "description": "Resource ID of the Log Analytics workspace with Microsoft Sentinel." }
+    },
+    "xPathQueries": {
+      "type": "array",
+      "defaultValue": [
+        "Microsoft-Windows-DNSServer/Audit!*"
+      ],
+      "metadata": { "description": "Collect the whole audit channel: it is low volume. To drop scavenging noise use Microsoft-Windows-DNSServer/Audit!*[System[(EventID!=521)]]." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2022-06-01",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Windows",
+      "properties": {
+        "description": "Windows DNS server audit changes for Microsoft Sentinel (ksl-microsoft-sentinel/WindowsDnsServer).",
+        "dataSources": {
+          "windowsEventLogs": [
+            {
+              "name": "dnsAudit",
+              "streams": [ "Microsoft-Event" ],
+              "xPathQueries": "[parameters('xPathQueries')]"
+            }
+          ]
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "sentinelWorkspace",
+              "workspaceResourceId": "[parameters('workspaceResourceId')]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": [ "Microsoft-Event" ],
+            "destinations": [ "sentinelWorkspace" ]
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dataCollectionRuleId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))]"
+    }
+  }
+}

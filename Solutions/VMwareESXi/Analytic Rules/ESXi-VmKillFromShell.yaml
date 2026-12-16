@@ -1,0 +1,44 @@
+id: 41fe18e2-56d0-5ee7-bfff-861e739f8c17
+name: ESXi - VMs enumerated or stopped from the shell
+description: |
+  Detects VM discovery and forced power-off commands run in the ESXi Shell or over SSH (vim-cmd vmsvc, esxcli vm process). Ransomware scripts list every VM and kill it so the virtual disks can be encrypted.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+- Impact
+relevantTechniques:
+- T1082
+- T1489
+query: |
+  ESXiEvents()
+  | where EventType == "ShellCommand"
+  | where CommandLine has_any ("vim-cmd", "esxcli")
+  | where CommandLine has_any ("vmsvc/getallvms", "vmsvc/power.off", "vmsvc/power.shutdown", "vmsvc/destroy", "vmsvc/snapshot.removeall")
+      or (CommandLine has "vm" and CommandLine has "process" and CommandLine has_any ("list", "kill"))
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Commands = count(), CommandSamples = make_set(CommandLine, 10)
+      by DvcHostname, ActorUsername
+  | extend CommandLine = tostring(CommandSamples[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: CommandLine
+version: 1.0.0
+kind: Scheduled

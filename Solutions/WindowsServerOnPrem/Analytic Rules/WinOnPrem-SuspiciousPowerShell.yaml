@@ -1,0 +1,39 @@
+id: ff1294ee-389a-4f54-82ab-aa7c5ab574d3
+name: Windows On-Prem - Encoded or download-cradle PowerShell
+description: |
+  Detects PowerShell started (4688) with an encoded command, hidden window and bypass flags, or a download cradle. Needs process creation auditing with command line enabled (AuditPolicy/Set-AuditPolicyBaseline.ps1).
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- DefenseEvasion
+relevantTechniques:
+- T1059.001
+- T1027
+query: |
+  OnPremWindowsEvents()
+  | where EventType == "ProcessCreated"
+  | where NewProcessName has_any (@"\powershell.exe", @"\pwsh.exe")
+  | where CommandLine has_any (" -enc", " -encodedcommand", " -ec ", "FromBase64String", "DownloadString", "DownloadFile",
+      "Invoke-WebRequest", "IWR ", "Net.WebClient", "Invoke-Expression", "IEX(", "IEX (")
+      or (CommandLine has "-w" and CommandLine has "hidden" and CommandLine has_any ("bypass", "-nop"))
+  | project TimeGenerated, Computer, SubjectAccount, ParentProcessName, NewProcessName, CommandLine
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: SubjectAccount
+version: 1.0.0
+kind: Scheduled

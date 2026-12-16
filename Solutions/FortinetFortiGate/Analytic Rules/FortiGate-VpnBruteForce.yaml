@@ -1,0 +1,46 @@
+id: a0072545-87d7-5438-b307-f64b9e6ddb82
+name: FortiGate - SSL VPN brute force or password spraying
+description: |
+  Detects 10 or more failed SSL VPN logins (FortiOS log 39426) from one source within 10 minutes, or one source failing against 5 or more different accounts (password spraying). FortiOS 7.6.3 and later removes SSL VPN tunnel mode: if you have moved to IPsec or ZTNA, this rule goes quiet by design.
+severity: Medium
+status: Available
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+- T1110.003
+query: |
+  let FailureThreshold = 10;
+  let AccountThreshold = 5;
+  FortiGateEvents()
+  | where EventType == "VpnLogonFailure"
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Failures = count(),
+      DistinctAccounts = dcount(ActorUsername), TargetAccounts = make_set(ActorUsername, 20),
+      Countries = make_set(SrcCountry, 5)
+      by DvcHostname, SrcIpAddr
+  | where Failures >= FailureThreshold or DistinctAccounts >= AccountThreshold
+  | extend Pattern = iff(DistinctAccounts >= AccountThreshold, "PasswordSpray", "BruteForce"),
+      ActorUsername = tostring(TargetAccounts[0])
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DvcHostname
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: ActorUsername
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIpAddr
+version: 1.0.0
+kind: Scheduled

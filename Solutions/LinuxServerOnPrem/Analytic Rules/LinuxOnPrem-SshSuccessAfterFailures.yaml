@@ -1,0 +1,48 @@
+id: 69d83916-e714-4e69-9527-6f0a2e015c8d
+name: Linux On-Prem - SSH logon succeeded after repeated failures
+description: |
+  Detects a successful SSH logon from a source that failed 10 or more times against the same server in the hour before. A guessed or stuffed password is the usual cause.
+severity: High
+status: Available
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+queryFrequency: 15m
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1078
+query: |
+  let FailureThreshold = 10;
+  let Failures = OnPremLinuxSyslog()
+      | where EventType in ("SshLogonFailure", "SshInvalidUser")
+      | summarize Failures = count(), FirstFailure = min(TimeGenerated), LastFailure = max(TimeGenerated),
+                  FailedUsers = make_set(TargetUser, 20) by Computer, SrcIp
+      | where Failures >= FailureThreshold;
+  OnPremLinuxSyslog()
+  | where EventType == "SshLogonSuccess"
+  | join kind=inner Failures on Computer, SrcIp
+  | where TimeGenerated > FirstFailure
+  | summarize SuccessTime = min(TimeGenerated), AuthMethod = take_any(AuthMethod)
+      by Computer, SrcIp, TargetUser, Failures, FirstFailure, LastFailure, FailedUsers = tostring(FailedUsers)
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+version: 1.0.0
+kind: Scheduled
